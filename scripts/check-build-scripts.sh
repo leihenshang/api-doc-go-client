@@ -17,8 +17,16 @@ grep -q 'Makensis' scripts/build-win.ps1 || bad "build-win.ps1 未调用 makensi
 grep -q "GOWORK = 'off'" scripts/build-win.ps1 || bad "build-win.ps1 未设置 GOWORK=off"
 grep -q 'GOWORK=off' scripts/build-win.sh || bad "build-win.sh 未设置 GOWORK=off"
 
-# 3) 产物名必须显式带 .exe —— 少数构建工具只在「未传 -o」时才自动补后缀
-grep -q "'-o', 'api-doc-client.exe'" scripts/build-win.ps1 || bad "build-win.ps1 正式版未显式 -o api-doc-client.exe"
+# 3) 构建必须走 Build-Exe：exe 名、图标注入、windowsgui 都在那里统一
+grep -q 'Build-Exe' scripts/build-win.ps1 || bad "build-win.ps1 未走 Build-Exe（exe 名/图标注入会失控）"
+grep -q 'windowsgui' scripts/build-win.ps1 || bad "build-win.ps1 未带 -H windowsgui（双击会先弹控制台）"
+
+# 7) 安装包的宏库必须是仓库内的 nsis_compat.nsh：
+#    wails_tools.nsh 由 wails 生成、从未入库，Wails 移除后已无法获得
+grep -q 'nsis_compat\.nsh' build/windows/installer/installer.nsi || bad "installer.nsi 未 include nsis_compat.nsh"
+if grep -qE '^[[:space:]]*!include[[:space:]]+"wails_tools\.nsh"' build/windows/installer/installer.nsi; then
+  bad "installer.nsi 仍 include wails_tools.nsh（该文件从未入库，已不可用）"
+fi
 
 # 4) -clean 只允许出现在第一条构建：它清空 build\bin，后一条带的话会把前一条产物删掉
 n_clean=$(grep -v '^[[:space:]]*#' scripts/build-win.ps1 | grep -c -- '-clean' || true)

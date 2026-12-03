@@ -8,12 +8,12 @@
 ##   直接改它们会被下次生成覆盖。本文件由 scripts/build-win.ps1 手动交给 makensis，
 ##   wails 不感知它，因此可安全承载自定义升级逻辑。
 ##
-## 依赖：仍然 !include wails_tools.nsh（由 wails 生成，勿手改）复用其宏
-##   （wails.files / webview2runtime / writeUninstaller / checkArchitecture 等）。
+## 依赖：!include nsis_compat.nsh（仓库内自包含的宏库，替代原 wails 生成的
+##   wails_tools.nsh；后者从未入库且 Wails 已从依赖中移除）。
 ##
 ## 所有 INFO_* / PRODUCT_EXECUTABLE / UNINST_KEY_NAME / WAILS_INSTALL_SCOPE /
 ## REQUEST_EXECUTION_LEVEL / ARG_WAILS_*_BINARY 宏由 build-win.ps1 用 -D 注入
-## （wails_tools.nsh 里每个默认值都是 !ifndef 守护，命令行 -D 一定优先）。
+## （nsis_compat.nsh 里每个默认值都是 !ifndef 守护，命令行 -D 一定优先）。
 ##
 ## 本文件相比 project.nsi 新增/加固：
 ##   W-1：升级前用 nsExec 静默结束运行中的客户端（不弹控制台黑框），避免 exe 占用导致覆盖失败
@@ -27,8 +27,8 @@
 !include "LogicLib.nsh"
 !include "x64.nsh"
 
-# 复用 wails 生成的宏（必须最后 include，因为它依赖上面几个库）
-!include "wails_tools.nsh"
+# 复用仓库内的宏库（必须最后 include，因为它依赖上面几个库）
+!include "nsis_compat.nsh"
 
 # 版本信息必须是四段
 VIProductVersion "${INFO_PRODUCTVERSION}.0"

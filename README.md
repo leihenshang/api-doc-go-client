@@ -131,14 +131,13 @@ bash scripts/build-win.sh          # 产物 build/bin/api-doc-client.exe
 bash scripts/build-win.sh --dev    # 产物 build/bin/api-doc-client-dev.exe
 ```
 
-> ⚠️ **Windows 安装包当前不可用**：`build-win.ps1` 依赖 `wails build` 生成的 `wails_tools.nsh` 与
-> WebView2 引导器，而 Wails 已随迁移移除；那个 nsh 从未入库（在 `.gitignore` 里），无法恢复。
-> 三条路（按保留程度排序）：
-> ① **自己实现** `installer.nsi` 用到的 8 个宏（`wails.files` / `webview2runtime` / `setShellContext` /
-> `checkArchitecture` / `associateFiles` / `associateCustomProtocols` / `writeUninstaller` / `deleteUninstaller`，
-> 约 200 行 NSIS）—— 保留「dev/正式并存、先静默卸载、machine/user 范围」全部定制，需在 Windows 上验；
-> ② **改用 mygo 内置 NSIS**（`mygo build` 直接出安装包）—— 最省事，但只支持 per-user，且 dev/正式不能并存；
-> ③ **过渡**：先只发 exe 压缩包（`scripts/build-win.sh` 已可用）。
+> Windows 打包已脱离 Wails：`build-win.ps1` 改为 `go build` + `makensis`。安装包的宏库是仓库内的
+> `build/windows/installer/nsis_compat.nsh`（替代从未入库的 `wails_tools.nsh`），
+> 「dev/正式并存、升级前静默卸载、machine/user 两种安装范围」全部保留。
+> WebView2 不再捆绑引导器（2 MB 且离线必失败），改为安装后读注册表检测并提示。
+>
+> 额外依赖：NSIS（`makensis`）；exe 的图标/清单需要 `rsrc`
+> （`go install github.com/akavel/rsrc@latest`），没有时脚本降级为「exe 无图标」并告警。
 
 **macOS**：本项目未发布 mac 包。若需要，`mygo build` 可产出 `.app` / dmg（签名与公证需自行配置）。
 
