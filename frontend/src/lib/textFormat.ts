@@ -10,6 +10,12 @@ export type TextFormatKind = 'json' | 'xml'
  */
 export const MAX_JSON_TREE_BYTES = 2 << 20
 
+/**
+ * 渲染 Markdown 预览的上限。超过就不渲染：预览会把整篇文档摊成 DOM
+ * （每行/每个列表项各一个节点），实测 1 MB 约 10 万个节点，单篇即上百 MB。
+ */
+export const MAX_MD_RENDER_BYTES = 512 << 10
+
 const INDENT = '  '
 
 /** 轻量判断（只看首个非空白字符，不解析）：用于格式化按钮的显隐，避免每次输入都解析大文本。 */

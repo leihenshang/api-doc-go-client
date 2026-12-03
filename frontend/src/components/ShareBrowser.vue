@@ -10,7 +10,7 @@ import { api } from '@/lib/ipc'
 import { message } from '@/lib/notice'
 import type { ShareApi, ShareBundle, ShareDoc } from '@/types'
 import { CopyOutline, LinkOutline, PaperPlaneOutline } from '@vicons/ionicons5'
-import { MdPreview } from 'md-editor-v3'
+import MdPreviewLazy from '@/components/MdPreviewLazy.vue'
 import 'md-editor-v3/lib/style.css'
 import { NButton, NIcon, NInput, NModal, NSpin, NTag } from 'naive-ui'
 import { computed, ref, watch } from 'vue'
@@ -214,7 +214,7 @@ function close(): void {
             <div v-if="picked.api.description" class="sec">
               <h4>{{ t('share.docs') }}</h4>
               <div class="md docs-pane">
-                <md-preview :model-value="picked.api.description" language="zh-CN" class="md-preview" />
+                <md-preview-lazy :content="picked.api.description" language="zh-CN" class="md-preview" />
               </div>
             </div>
 
@@ -238,7 +238,7 @@ function close(): void {
           <template v-else-if="picked?.doc">
             <div class="line"><b>{{ picked.doc.title }}</b></div>
             <div class="md docs-pane">
-              <md-preview :model-value="picked.doc.content" language="zh-CN" class="md-preview" />
+              <md-preview-lazy :content="picked.doc.content" language="zh-CN" class="md-preview" />
             </div>
           </template>
 
