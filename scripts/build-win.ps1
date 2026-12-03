@@ -168,7 +168,18 @@ function Build-Exe {
   )
 
   $syso = Join-Path $Root 'rsrc.syso'
-  $useIcon = (-not $NoIcon) -and [bool]$Icon -and (Test-Path $Icon) -and [bool]$script:Rsrc
+  # 逐项判定而不是一个长表达式：这段原来静默返回 false，最后只看到「未嵌入」，
+  # 完全不知道是 rsrc 找不到还是图标文件不在。
+  $iconPathOk = [bool]$Icon
+  $iconFileOk = $iconPathOk -and (Test-Path $Icon)
+  $useIcon = (-not $NoIcon) -and $iconFileOk -and [bool]$script:Rsrc
+  if (-not $useIcon -and -not $NoIcon) {
+    $why = @()
+    if (-not $iconPathOk) { $why += '未传 -Icon' }
+    elseif (-not $iconFileOk) { $why += "图标文件不存在: $Icon" }
+    if (-not $script:Rsrc) { $why += 'rsrc 不可用' }
+    Write-Warning "跳过图标注入：$($why -join '；')"
+  }
   if ($useIcon) {
     # 外部命令的输出必须吃掉：否则会混进函数返回值，最后 $iconProd 变成数组
     # | Out-Host：写控制台但不进管道 —— 否则这些行会和 return 值一起成为函数输出，
