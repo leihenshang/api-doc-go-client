@@ -168,33 +168,26 @@ function Build-Exe {
   )
 
   $syso = Join-Path $Root 'rsrc.syso'
-  # 逐项判定而不是一个长表达式：这段原来静默返回 false，最后只看到「未嵌入」，
-  # 完全不知道是 rsrc 找不到还是图标文件不在。
-  $iconPathOk = [bool]$Icon
-  $iconFileOk = $iconPathOk -and (Test-Path $Icon)
-  $useIcon = (-not $NoIcon) -and $iconFileOk -and [bool]$script:Rsrc
-  if (-not $useIcon -and -not $NoIcon) {
-    $why = @()
-    if (-not $iconPathOk) { $why += '未传 -Icon' }
-    elseif (-not $iconFileOk) { $why += "图标文件不存在: $Icon" }
-    if (-not $script:Rsrc) { $why += 'rsrc 不可用' }
-    Write-Warning "跳过图标注入：$($why -join '；')"
-  }
+  $useIcon = -not $NoIcon
   if ($useIcon) {
-    # 外部命令的输出必须吃掉：否则会混进函数返回值，最后 $iconProd 变成数组
-    # | Out-Host：写控制台但不进管道 —— 否则这些行会和 return 值一起成为函数输出，
-    # 上层拿到的就不是一个 bool / 路径，而是一个数组。
-    & $script:Rsrc -arch $Arch -manifest $Manifest -ico $Icon -o $syso | Out-Host
-    if ($LASTEXITCODE -ne 0 -or -not (Test-Path $syso)) {
-      Write-Warning "rsrc 生成 $syso 失败（退出码 $LASTEXITCODE），本次 exe 没有图标"
-      Remove-Item $syso -Force -ErrorAction SilentlyContinue
-      $useIcon = $false
-    }
+    # 图标是发布必需项：缺一节就 throw，不再静默降级成「无图标 exe」。
+    # 之前是长表达式 + 静默 false，最后只看到汇总里的「未嵌入」，无从定位。
+    if (-not $Icon) { throw '未指定 -Icon（明确不想要图标请加 -NoIcon）' }
+    if (-not (Test-Path $Icon)) { throw "图标文件不存在：$Icon" }
+    if (-not $script:Rsrc) { throw 'rsrc 不可用：go install github.com/akavel/rsrc@latest' }
+
+    # 不加管道、只重定向 stdout：管道会让 $LASTEXITCODE 的取值变得不可靠，
+    # 而这里必须拿到 rsrc 的真实退出码。
+    & $script:Rsrc -arch $Arch -manifest $Manifest -ico $Icon -o $syso > $null
+    $rsrcCode = $LASTEXITCODE
+    if ($rsrcCode -ne 0) { throw "rsrc 失败（退出码 $rsrcCode）：$Icon" }
+    if (-not (Test-Path $syso)) { throw "rsrc 未生成 $syso" }
+    Write-Host ("  图标资源已生成：rsrc.syso（{0} 字节）" -f (Get-Item $syso).Length) -ForegroundColor DarkGray
   }
 
   try {
     # -H windowsgui：GUI 子系统，避免双击时先弹一个控制台窗口
-    & go build -tags $Tags -trimpath -ldflags '-H windowsgui -s -w' -o $OutFile . | Out-Host
+    & go build -tags $Tags -trimpath -ldflags '-H windowsgui -s -w' -o $OutFile . > $null
     if ($LASTEXITCODE -ne 0) { throw "go build 失败（退出码 $LASTEXITCODE，tags=$Tags）" }
   } finally {
     if (Test-Path $syso) { Remove-Item $syso -Force -ErrorAction SilentlyContinue }
@@ -329,10 +322,12 @@ function New-Installer {
   $code = 1
   Push-Location $NsisDir
   try {
-    # | Out-Host：makensis 会按行打印 "Command line defined: ..."，若直接进管道会
-    # 混进本函数的返回值，$produced 里就是这些文本而不是安装包路径
-    & $script:Makensis @defines 'installer.nsi' | Out-Host
+    # 先收进变量：makensis 会按行打印 "Command line defined: ..."，直接进管道会混进
+    # 本函数返回值，$produced 里就成了这些文本而不是安装包路径。
+    # 退出码在管道消费「之前」取，避免 $LASTEXITCODE 被后续 cmdlet 干扰。
+    $makensisOut = & $script:Makensis @defines 'installer.nsi' 2>&1
     $code = $LASTEXITCODE
+    $makensisOut | ForEach-Object { if ($null -ne $_) { Write-Host "  $_" } }
   } finally {
     Pop-Location
   }
