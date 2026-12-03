@@ -165,7 +165,7 @@ function Build-Exe {
   $useIcon = (-not $NoIcon) -and [bool]$Icon -and (Test-Path $Icon) -and [bool]$script:Rsrc
   if ($useIcon) {
     # 外部命令的输出必须吃掉：否则会混进函数返回值，最后 $iconProd 变成数组
-    & $script:Rsrc -arch $Arch -manifest $Manifest -ico $Icon -o $syso 2>&1 | ForEach-Object { Write-Host "  $_" }
+    & $script:Rsrc -arch $Arch -manifest $Manifest -ico $Icon -o $syso
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path $syso)) {
       Write-Warning "rsrc 生成 $syso 失败（退出码 $LASTEXITCODE），本次 exe 没有图标"
       Remove-Item $syso -Force -ErrorAction SilentlyContinue
@@ -175,8 +175,7 @@ function Build-Exe {
 
   try {
     # -H windowsgui：GUI 子系统，避免双击时先弹一个控制台窗口
-    & go build -tags $Tags -trimpath -ldflags '-H windowsgui -s -w' -o $OutFile . 2>&1 |
-      ForEach-Object { Write-Host "  $_" }
+    & go build -tags $Tags -trimpath -ldflags '-H windowsgui -s -w' -o $OutFile .
     if ($LASTEXITCODE -ne 0) { throw "go build 失败（退出码 $LASTEXITCODE，tags=$Tags）" }
   } finally {
     if (Test-Path $syso) { Remove-Item $syso -Force -ErrorAction SilentlyContinue }
@@ -191,7 +190,7 @@ if (-not $SkipBuild -and -not $NoIcon) {
   $script:Rsrc = Resolve-Rsrc
   if (-not $script:Rsrc) {
     Write-Host '[build-win] 未找到 rsrc（exe 图标需要它），自动执行 go install …' -ForegroundColor Yellow
-    & go install github.com/akavel/rsrc@latest 2>&1 | ForEach-Object { Write-Host "  $_" }
+    & go install github.com/akavel/rsrc@latest
     if ($LASTEXITCODE -eq 0) { $script:Rsrc = Resolve-Rsrc }
     if (-not $script:Rsrc) {
       Write-Warning 'rsrc 不可用：本次 exe 不含图标（资源管理器与快捷方式会显示空白图标）。联网后执行 go install github.com/akavel/rsrc@latest 再重跑。'
@@ -211,12 +210,27 @@ if (-not $SkipBuild) {
   if (-not $SkipFrontend) {
     Assert-Tool -Name 'npm' -Hint '安装 Node.js 20+（前端产物要 //go:embed 进二进制）'
     Write-Host "`n[0/2] 构建前端（vite）" -ForegroundColor Cyan
-    & npm --prefix frontend run build 2>&1 | ForEach-Object { Write-Host "  $_" }
-    if ($LASTEXITCODE -ne 0) { throw "前端构建失败（npm run build 退出码 $LASTEXITCODE）" }
+    # 不用 npm --prefix：npm.cmd 经 cmd.exe 转一层，参数容易在管道里丢；
+    # 也不用 "2>&1 | ForEach-Object"：PS 5.1 会把 native stderr 变成 ErrorRecord 混进管道，
+    # 报一串「找不到属性 Statement」并让 npm 拿不到完整参数。
+    $npmCode = 1
+    Push-Location (Join-Path $Root 'frontend')
+    try {
+      if (-not (Test-Path (Join-Path $Root 'frontend\node_modules'))) {
+        Write-Host '  未发现 node_modules，先 npm ci …' -ForegroundColor DarkGray
+        & npm ci
+        if ($LASTEXITCODE -ne 0) { throw "依赖安装失败（npm ci 退出码 $LASTEXITCODE）" }
+      }
+      & npm run build
+      $npmCode = $LASTEXITCODE
+    } finally {
+      Pop-Location
+    }
+    if ($npmCode -ne 0) { throw "前端构建失败（npm run build 退出码 $npmCode）" }
   }
 
   if (-not (Test-Path (Join-Path $Root 'frontend\dist\index.html'))) {
-    throw "缺少 frontend\dist（前端产物要 //go:embed 进二进制）。去掉 -SkipFrontend，或先执行 npm --prefix frontend run build。"
+    throw "缺少 frontend\dist（前端产物要 //go:embed 进二进制）。去掉 -SkipFrontend，或先在 frontend 目录下执行 npm run build。"
   }
 
   $env:GOOS = 'windows'
@@ -292,15 +306,15 @@ function New-Installer {
 
   # 必须在 installer 目录里跑：installer.nsi 全用相对路径
   # （!include "nsis_compat.nsh"、MUI_ICON "..\icon.ico"、OutFile "..\..\bin\..."）
+  $code = 1
   Push-Location $NsisDir
   try {
-    # 先收进变量再打印：既能拿到 stderr，也保证 $LASTEXITCODE 不被管道后续 cmdlet 干扰
-    $output = & $script:Makensis @defines 'installer.nsi' 2>&1
+    # 输出直通控制台：捕获再打印在 PS 5.1 下会把 native stderr 变成 ErrorRecord
+    & $script:Makensis @defines 'installer.nsi'
     $code = $LASTEXITCODE
   } finally {
     Pop-Location
   }
-  $output | ForEach-Object { if ($null -ne $_) { Write-Host "  $_" } }
   if ($code -ne 0) { throw "makensis 打包 '$ProductName' 失败（退出码 $code）" }
 
   $built = Join-Path $BinDir "$ProjectName-$Arch-installer.exe"
