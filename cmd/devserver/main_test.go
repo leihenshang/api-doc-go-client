@@ -6,10 +6,13 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"api-doc-go-client/internal/app"
+	"api-doc-go-client/internal/ipcbridge"
 )
 
 func TestLoopbackHost(t *testing.T) {
@@ -115,24 +118,50 @@ func TestGuardAPI(t *testing.T) {
 	}
 }
 
-// TestInvokeRejectsNonExportedAndUnknown 反射桥只允许「大写开头的已存在方法」。
-func TestInvokeRejectsNonExportedAndUnknown(t *testing.T) {
+// TestNewMuxRoutes 路由表装配正确：反射桥、静态回退、回显端点都能命中。
+func TestNewMuxRoutes(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "index.html"), []byte("index-ok"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	core := &app.App{}
-	for _, name := range []string{"", "saveDoc", "nope", "NoSuchMethod"} {
-		if _, err := invoke(core, name, httptest.NewRequest(http.MethodPost, "/api/App/x", strings.NewReader("[]"))); err == nil {
-			t.Fatalf("invoke(%q) 应报错", name)
+	mux := newMux(core, "", dir)
+
+	// 反射桥：未知方法回 200 + ok:false（业务错误不用 HTTP 状态码表达）
+	req := httptest.NewRequest(http.MethodPost, "/api/App/NoSuch", strings.NewReader("[]"))
+	req.Host = "127.0.0.1:8175"
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, req)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"ok":false`) {
+		t.Fatalf("反射桥返回 %d %s", w.Code, w.Body.String())
+	}
+
+	// 静态资源与 SPA 回退
+	for _, p := range []string{"/", "/some/route"} {
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, p, nil))
+		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "index-ok") {
+			t.Fatalf("%s 应回退到 index.html，实际 %d %s", p, w.Code, w.Body.String())
 		}
 	}
-	if !isExported("OpenCollection") || isExported("openCollection") || isExported("") {
-		t.Fatal("isExported 只应接受大写开头且非空")
+
+	// 回显端点
+	w = httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/echo", strings.NewReader(`{"a":1}`)))
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "bodyRaw") {
+		t.Fatalf("echo 返回 %d %s", w.Code, w.Body.String())
 	}
 }
 
-func TestItoa(t *testing.T) {
-	cases := map[int]string{0: "0", 1: "1", -1: "-1", 42: "42", -987: "-987"}
-	for in, want := range cases {
-		if got := itoa(in); got != want {
-			t.Fatalf("itoa(%d) = %q，期望 %q", in, got, want)
+// TestInvokeRejectsNonExportedAndUnknown 反射桥只允许「大写开头的已存在方法」。
+// 实现已抽到 internal/ipcbridge（devserver 与 mygo 壳共用），这里验证接线仍生效。
+func TestInvokeRejectsNonExportedAndUnknown(t *testing.T) {
+	core := &app.App{}
+	for _, name := range []string{"", "saveDoc", "nope", "NoSuchMethod"} {
+		req := httptest.NewRequest(http.MethodPost, "/api/App/x", strings.NewReader("[]"))
+		if _, err := ipcbridge.Invoke(core, name, req.Body); err == nil {
+			t.Fatalf("invoke(%q) 应报错", name)
 		}
 	}
 }
