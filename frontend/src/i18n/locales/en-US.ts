@@ -440,6 +440,7 @@ export default {
   json: {
     invalid: 'Response is not valid JSON; showing raw text',
     truncated: 'Too large: showing first {n} lines',
+    tooLarge: 'Body is {mb} MB; JSON tree skipped (switch to Raw to view it)',
     expandAll: 'Expand all',
     collapseAll: 'Collapse all',
   },

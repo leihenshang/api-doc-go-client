@@ -5,12 +5,20 @@
 import { ChevronDownOutline, ChevronForwardOutline } from '@vicons/ionicons5';
 import { NIcon } from 'naive-ui';
 import { computed, ref } from 'vue';
+import { MAX_JSON_TREE_BYTES } from '@/lib/textFormat'
 import { useI18n } from 'vue-i18n';
 
 const MAX_ROWS = 2000
 
+// 超过阈值就不解析 JSON，只提示切到原始视图（ResponsePanel 会先拦一层，这里是防线）。
+// MAX_ROWS 只限「渲染行数」，解析本身仍是全量的，省不掉。
+const MAX_PARSE_BYTES = MAX_JSON_TREE_BYTES
+
 const props = defineProps<{ text: string; wrap: boolean }>()
 const { t } = useI18n()
+
+const tooLarge = computed(() => props.text.length > MAX_PARSE_BYTES)
+const tooLargeMB = computed(() => (props.text.length / 1048576).toFixed(1))
 
 const collapsed = ref(new Set<string>())
 
@@ -30,6 +38,7 @@ interface Row {
 
 // 解析结果用 ok 标记，避免 JSON 标量（0/false/null）被当成"解析失败"
 const parsed = computed<{ ok: true; value: unknown } | { ok: false }>(() => {
+  if (tooLarge.value) return { ok: false }
   try {
     return { ok: true, value: JSON.parse(props.text) }
   } catch {
@@ -132,7 +141,10 @@ defineExpose({ collapseAll, expandAll })
 
 <template>
   <div class="jt mono" :class="{ wrap }" data-testid="resp.json">
-    <div v-if="!parsed.ok" class="muted hint">{{ t('json.invalid') }}</div>
+    <div v-if="tooLarge" class="muted hint" data-testid="json.tooLarge">
+      {{ t('json.tooLarge', { mb: tooLargeMB }) }}
+    </div>
+    <div v-else-if="!parsed.ok" class="muted hint">{{ t('json.invalid') }}</div>
     <template v-else>
       <div v-for="(row, i) in rows" :key="i" class="jr" :title="row.path">
         <span class="indent" :style="{ width: row.depth * 20 + 'px' }" />

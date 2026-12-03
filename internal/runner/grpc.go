@@ -31,7 +31,8 @@ import (
 )
 
 const (
-	// gRPC 单条消息上限，对齐 HTTP 侧的 maxBodySize（10MB）
+	// gRPC 单条消息的接收上限（超出直接报错，不是展示截断）。
+	// 与 HTTP 的 maxBodySize 语义不同：后者是展示用的截断，这里是协议层限制，故保持 10MB。
 	maxGrpcMsgSize = 10 << 20
 	// 响应类型标记：响应面板用它区分 gRPC 与 HTTP
 	grpcContentType = "application/grpc+proto"

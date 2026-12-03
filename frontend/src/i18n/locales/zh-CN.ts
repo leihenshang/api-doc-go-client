@@ -440,6 +440,7 @@ export default {
   json: {
     invalid: '响应不是合法 JSON，已按原始文本展示',
     truncated: '内容过大，仅展示前 {n} 行',
+    tooLarge: '响应体 {mb} MB，已跳过 JSON 树（切到「原始」查看全文）',
     expandAll: '全部展开',
     collapseAll: '全部折叠',
   },

@@ -10,3 +10,15 @@ export const respSubViewByTab = new Map<string, string>()
 export const respPanelSegByTab = new Map<string, string>()
 export const respPanelViewByTab = new Map<string, 'pretty' | 'raw'>()
 export const respPanelWrapByTab = new Map<string, boolean>()
+
+/**
+ * 关闭标签时清掉它的界面状态。
+ * 这几个 Map 的 key 是自增的 `tab-<n>`（永不复用），只增不减会随开关标签缓慢泄漏。
+ */
+export function forgetTabViewState(key: string): void {
+  requestSegByTab.delete(key)
+  respSubViewByTab.delete(key)
+  respPanelSegByTab.delete(key)
+  respPanelViewByTab.delete(key)
+  respPanelWrapByTab.delete(key)
+}

@@ -30,7 +30,9 @@ import (
 const (
 	defaultTimeout = 30 * time.Second
 	defaultMaxRD   = 5
-	maxBodySize    = 10 << 20 // 10MB
+	// 响应体上限。前端每个标签会常驻一份 body（响应原文），多标签叠加时
+	// 10MB 会让内存迅速涨到几百 MB；4MB 覆盖绝大多数接口，超出的仍会截断并提示。
+	maxBodySize = 4 << 20 // 4MB
 	// maxUploadSize multipart 文件字段的单文件上限：避免把超大文件整份读进内存。
 	maxUploadSize = 100 << 20 // 100MB
 	// maxTimeoutSec 超时上限：秒数换算成 time.Duration 前必须夹住，否则 int 溢出成负值。

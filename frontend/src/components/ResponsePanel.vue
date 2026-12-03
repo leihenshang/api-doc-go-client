@@ -14,7 +14,7 @@ import { api } from '@/lib/ipc'
 import { message } from '@/lib/notice'
 import { respPanelSegByTab, respPanelViewByTab, respPanelWrapByTab } from '@/lib/tabViewState'
 import { detectFileResponse } from '@/lib/responseFile'
-import { detectTextKind, prettyText } from '@/lib/textFormat'
+import { detectTextKind, MAX_JSON_TREE_BYTES, prettyText } from '@/lib/textFormat'
 import type { Tab } from '@/stores/tabs'
 import type { ResponseExample, SendResult } from '@/types'
 import { BookmarkOutline, DownloadOutline, TrashOutline } from '@vicons/ionicons5'
@@ -73,7 +73,18 @@ const body = computed(() => display.value?.body ?? '')
 const bodyKind = computed(() => detectTextKind(body.value))
 const isJson = computed(() => bodyKind.value === 'json')
 
-const prettyBody = computed(() => prettyText(body.value)?.text ?? body.value)
+// 超过这个大小不再美化：prettyText 会再生成一份等长（往往更长）的副本，
+// 几 MB 的响应只有内存开销，可读性没有收益。
+const MAX_PRETTY_BYTES = 1 << 20
+
+// 响应体过大时不建树：既省下 JSON.parse 的对象树，也避免把几 MB 文本塞进 <pre>
+// 生成一个巨型文本节点。用户仍可通过「原始」视图明确查看全文。
+const tooLargeForTree = computed(() => body.value.length > MAX_JSON_TREE_BYTES)
+const tooLargeMB = computed(() => (body.value.length / 1048576).toFixed(1))
+const prettyBody = computed(() => {
+  if (body.value.length > MAX_PRETTY_BYTES) return body.value
+  return prettyText(body.value)?.text ?? body.value
+})
 const rawText = computed(() => (view.value === 'raw' ? body.value : prettyBody.value))
 
 const headerCount = computed(() => display.value?.headers?.length ?? 0)
@@ -365,7 +376,12 @@ const { findOn, findKw, findTotal, findIndex, paneRef, findBarRef, openFind, fin
             <template v-else>
               <!-- 二进制响应：body 是 base64 文本，给明确提示再展示原文 -->
               <div v-if="display.binary" class="binhint" data-testid="resp.binaryHint">{{ t('resp.binary') }}</div>
-              <json-tree v-if="isJson && view === 'pretty'" ref="jv" :text="body" :wrap="wrap" />
+              <template v-if="isJson && view === 'pretty'">
+                <div v-if="tooLargeForTree" class="muted hint" data-testid="json.tooLarge">
+                  {{ t('json.tooLarge', { mb: tooLargeMB }) }}
+                </div>
+                <json-tree v-else ref="jv" :text="body" :wrap="wrap" />
+              </template>
               <!-- 原始视图固定折行（item 17）：minify 后的一行 JSON 不折会溢出视框；
                    「换行」开关只作用于美化树 -->
               <pre v-else class="raw mono" data-testid="resp.rawBody">{{ rawText }}</pre>

@@ -8,6 +8,7 @@ import { i18n } from '@/i18n'
 import { grpcSendBlocker } from '@/lib/grpc'
 import { api } from '@/lib/ipc'
 import { dialog, message } from '@/lib/notice'
+import { forgetTabViewState } from '@/lib/tabViewState'
 import { useCollectionStore } from '@/stores/collection'
 import { useSettingsStore } from '@/stores/settings'
 import type { GrpcSchema, RequestDoc, ResolveResult, SendResult } from '@/types'
@@ -911,6 +912,7 @@ export const useTabsStore = defineStore('tabs', {
       redoStacks.delete(key)
       lastSnap.delete(key)
       scrollPos.delete(key)
+      forgetTabViewState(key)
       this.saveSession()
       // 草稿列表要和页签保持一致：丢弃草稿后不补这一下，重启会把已丢弃的草稿又找回来
       this.saveDrafts()

@@ -4,6 +4,12 @@
 
 export type TextFormatKind = 'json' | 'xml'
 
+/**
+ * 建 JSON 树的上限。超过就不解析、只提示切原始视图：
+ * JSON.parse 的对象树约为文本的 2.8 倍（实测），多标签叠加会吃几百 MB。
+ */
+export const MAX_JSON_TREE_BYTES = 2 << 20
+
 const INDENT = '  '
 
 /** 轻量判断（只看首个非空白字符，不解析）：用于格式化按钮的显隐，避免每次输入都解析大文本。 */
