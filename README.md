@@ -136,8 +136,9 @@ bash scripts/build-win.sh --dev    # 产物 build/bin/api-doc-client-dev.exe
 > 「dev/正式并存、升级前静默卸载、machine/user 两种安装范围」全部保留。
 > WebView2 不再捆绑引导器（2 MB 且离线必失败），改为安装后读注册表检测并提示。
 >
-> 额外依赖：NSIS（`makensis`）；exe 的图标/清单需要 `rsrc`
-> （`go install github.com/akavel/rsrc@latest`），没有时脚本降级为「exe 无图标」并告警。
+> 额外依赖：NSIS（`makensis`）。exe 的图标/清单由 `rsrc` 注入：找不到时会自动
+> `go install github.com/akavel/rsrc@latest`，并回落找 `%USERPROFILE%\go\bin`（它的默认落地目录，
+> 通常不在 PATH）；确实装不上才降级为「exe 无图标」，并在结尾的汇总里明确标出。
 
 **macOS**：本项目未发布 mac 包。若需要，`mygo build` 可产出 `.app` / dmg（签名与公证需自行配置）。
 

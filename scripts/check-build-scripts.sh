@@ -19,6 +19,7 @@ grep -q 'GOWORK=off' scripts/build-win.sh || bad "build-win.sh 未设置 GOWORK=
 
 # 3) 构建必须走 Build-Exe：exe 名、图标注入、windowsgui 都在那里统一
 grep -q 'Build-Exe' scripts/build-win.ps1 || bad "build-win.ps1 未走 Build-Exe（exe 名/图标注入会失控）"
+grep -q 'Resolve-Rsrc' scripts/build-win.ps1 || bad "build-win.ps1 丢失 Resolve-Rsrc（只查 PATH 会静默产出无图标 exe）"
 grep -q 'windowsgui' scripts/build-win.ps1 || bad "build-win.ps1 未带 -H windowsgui（双击会先弹控制台）"
 
 # 7) 安装包的宏库必须是仓库内的 nsis_compat.nsh：

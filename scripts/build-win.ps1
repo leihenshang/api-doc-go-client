@@ -129,11 +129,27 @@ Write-Host "架构=$Arch  版本=$NsisVersion  安装范围=$InstallScope  开�
 # ---- 1) 构建 exe ----
 
 # rsrc 用来把图标与清单写进 exe（go build 会自动收集包目录下的 *.syso）。
-# 没装 rsrc 时降级为「exe 无图标资源」，不阻断出包。
-function Test-Rsrc {
-  return [bool](Get-Command 'rsrc' -ErrorAction SilentlyContinue)
+# 注意：它的产物落在 %USERPROFILE%\go\bin，通常**不在 PATH** —— 只查 PATH 会静默降级成
+# 「exe 无图标」（资源管理器与快捷方式显示空白图标），所以这里多查两处 GOPATH\bin。
+function Resolve-Rsrc {
+  $cmd = Get-Command 'rsrc' -ErrorAction SilentlyContinue
+  if ($cmd) { return $cmd.Source }
+
+  $candidates = @()
+  try {
+    $gp = (& go env GOPATH 2>$null)
+    if ($gp) { $candidates += (Join-Path $gp.Trim() 'bin\rsrc.exe') }
+  } catch { }
+  if ($env:USERPROFILE) {
+    $candidates += (Join-Path $env:USERPROFILE 'go\bin\rsrc.exe')
+  }
+  foreach ($c in $candidates) {
+    if ($c -and (Test-Path $c)) { return $c }
+  }
+  return $null
 }
 
+# 返回是否真的把图标嵌进了 exe（供最后汇总），构建失败则抛错
 function Build-Exe {
   param(
     [Parameter(Mandatory)][string]$OutFile,
@@ -142,26 +158,47 @@ function Build-Exe {
   )
 
   $syso = Join-Path $Root 'rsrc.syso'
-  $useIcon = (-not $NoIcon) -and $Icon -and (Test-Path $Icon) -and (Test-Rsrc)
+  $useIcon = (-not $NoIcon) -and [bool]$Icon -and (Test-Path $Icon) -and [bool]$script:Rsrc
   if ($useIcon) {
-    & rsrc -manifest $Manifest -ico $Icon -o $syso
-    if ($LASTEXITCODE -ne 0) {
-      Write-Warning "rsrc 生成 $syso 失败，本次 exe 将没有图标/清单资源"
+    # 外部命令的输出必须吃掉：否则会混进函数返回值，最后 $iconProd 变成数组
+    & $script:Rsrc -arch $Arch -manifest $Manifest -ico $Icon -o $syso 2>&1 | ForEach-Object { Write-Host "  $_" }
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path $syso)) {
+      Write-Warning "rsrc 生成 $syso 失败（退出码 $LASTEXITCODE），本次 exe 没有图标"
       Remove-Item $syso -Force -ErrorAction SilentlyContinue
       $useIcon = $false
     }
-  } elseif (-not $NoIcon -and -not (Test-Rsrc)) {
-    Write-Warning "没有 rsrc（go install github.com/akavel/rsrc@latest）：本次 exe 不含图标/版本资源"
   }
 
   try {
     # -H windowsgui：GUI 子系统，避免双击时先弹一个控制台窗口
-    & go build -tags $Tags -trimpath -ldflags '-H windowsgui -s -w' -o $OutFile .
+    & go build -tags $Tags -trimpath -ldflags '-H windowsgui -s -w' -o $OutFile . 2>&1 |
+      ForEach-Object { Write-Host "  $_" }
     if ($LASTEXITCODE -ne 0) { throw "go build 失败（退出码 $LASTEXITCODE，tags=$Tags）" }
   } finally {
     if (Test-Path $syso) { Remove-Item $syso -Force -ErrorAction SilentlyContinue }
   }
+
+  return $useIcon
 }
+
+# rsrc 缺失时自动装一次：装完必须重新解析（go install 不改当前进程的 PATH）
+$script:Rsrc = $null
+if (-not $SkipBuild -and -not $NoIcon) {
+  $script:Rsrc = Resolve-Rsrc
+  if (-not $script:Rsrc) {
+    Write-Host '[build-win] 未找到 rsrc（exe 图标需要它），自动执行 go install …' -ForegroundColor Yellow
+    & go install github.com/akavel/rsrc@latest 2>&1 | ForEach-Object { Write-Host "  $_" }
+    if ($LASTEXITCODE -eq 0) { $script:Rsrc = Resolve-Rsrc }
+    if (-not $script:Rsrc) {
+      Write-Warning 'rsrc 不可用：本次 exe 不含图标（资源管理器与快捷方式会显示空白图标）。联网后执行 go install github.com/akavel/rsrc@latest 再重跑。'
+    }
+  }
+  if ($script:Rsrc) { Write-Host "rsrc = $script:Rsrc" -ForegroundColor DarkGray }
+}
+
+# 图标是否真的嵌进了 exe（-SkipBuild / -NoIcon 时为 false，仅用于最后的汇总展示）
+$script:IconProd = $false
+$script:IconDev = $false
 
 if (-not $SkipBuild) {
   if (-not (Test-Path (Join-Path $Root 'frontend\dist\index.html'))) {
@@ -175,11 +212,11 @@ if (-not $SkipBuild) {
   New-Item -ItemType Directory -Force -Path $BinDir | Out-Null
 
   Write-Host "`n[1/2] 构建正式版 exe" -ForegroundColor Cyan
-  Build-Exe -OutFile (Join-Path $BinDir 'api-doc-client.exe') -Tags 'mygo' -Icon $IconProd
+  $script:IconProd = Build-Exe -OutFile (Join-Path $BinDir 'api-doc-client.exe') -Tags 'mygo' -Icon $IconProd
 
   if ($Dev) {
     Write-Host "`n[1/2] 构建开发版 exe（tags=mygo,devbuild）" -ForegroundColor Cyan
-    Build-Exe -OutFile (Join-Path $BinDir 'api-doc-client-dev.exe') -Tags 'mygo,devbuild' -Icon $IconDev
+    $script:IconDev = Build-Exe -OutFile (Join-Path $BinDir 'api-doc-client-dev.exe') -Tags 'mygo,devbuild' -Icon $IconDev
   }
 } else {
   Write-Host "`n[1/2] 跳过构建（-SkipBuild）" -ForegroundColor Cyan
@@ -295,6 +332,24 @@ foreach ($p in $produced) {
   $size = '{0:N1} MB' -f ((Get-Item $p).Length / 1MB)
   Write-Host "  $p  ($size)"
 }
+
+# exe 资源图标 = 资源管理器里的 exe、开始菜单/桌面快捷方式、卸载列表 DisplayIcon 用的那个图标；
+# 与窗口/任务栏图标（运行时 SetIcon 的 PNG）是两套东西，前者丢了只影响外观。
+Write-Host "`n图标（exe 资源）：" -ForegroundColor Cyan
+if ($NoIcon) {
+  Write-Host '  已按 -NoIcon 跳过：exe 与快捷方式会显示空白图标'
+} elseif ($SkipBuild) {
+  Write-Host '  本次未构建（-SkipBuild），沿用 build\bin 里已有 exe 的状态'
+} elseif ($script:IconProd) {
+  Write-Host '  正式版：已嵌入'
+  if ($Dev) {
+    Write-Host ("  开发版：" + $(if ($script:IconDev) { '已嵌入' } else { '未嵌入' }))
+  }
+} else {
+  Write-Host '  未嵌入 ← 资源管理器与快捷方式会显示空白图标' -ForegroundColor Yellow
+  Write-Host '  原因多半是 rsrc 不可用（见上面的警告）。修复：go install github.com/akavel/rsrc@latest 后重跑。'
+}
+
 Write-Host ''
 Write-Host '升级说明：本安装包走「先静默卸载旧版再全新安装」，升级前会自动关闭运行中的客户端。'
 Write-Host '注意：machine 与 user 范围是两个独立安装（不同目录/不同注册表 hive），升级请固定同一 -InstallScope。'

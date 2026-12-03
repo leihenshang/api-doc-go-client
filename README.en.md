@@ -142,8 +142,10 @@ bash scripts/build-win.sh --dev    # output: build/bin/api-doc-client-dev.exe
 > The WebView2 bootstrapper is no longer bundled (2 MB, and it fails offline anyway); the installer checks the
 > registry afterwards and tells the user what to do.
 >
-> Extra requirements: NSIS (`makensis`); the exe icon/manifest needs `rsrc`
-> (`go install github.com/akavel/rsrc@latest`) — without it the script falls back to an icon-less exe and warns.
+> Extra requirement: NSIS (`makensis`). The exe icon/manifest is injected by `rsrc`: when it is missing the
+> script runs `go install github.com/akavel/rsrc@latest` and also looks in `%USERPROFILE%\go\bin` (its default
+> install dir, usually not on PATH); only if that fails does it fall back to an icon-less exe, and the final
+> summary says so explicitly.
 
 **macOS**: this project ships no mac package. If needed, `mygo build` can produce `.app` / dmg
 (signing and notarization must be configured separately).
