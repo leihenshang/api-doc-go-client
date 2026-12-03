@@ -13,6 +13,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"runtime"
 	"strings"
 	"time"
 
@@ -112,10 +113,16 @@ func main() {
 			Transparent: transparent,
 		})
 
-		// 窗口/任务栏图标：appicon.Data 已按 dev / 正式版构建选好 PNG。
+		// 窗口/任务栏图标：appicon 已按 dev / 正式版构建选好 PNG。
 		// GTK 可能在首帧前丢掉图标，就绪后再设一次（api-doc-mygo 的实测结论）。
+		icon := appicon.Data
+		if runtime.GOOS == "windows" {
+			// Windows 的 CreateIconFromResourceEx 不缩放、只接受 ≤256×256 的 PNG，
+			// 正式版那张 1024 的会静默失败（窗口与任务栏都看不到图标）。
+			icon = appicon.WindowsData
+		}
 		setIcon := func() {
-			if err := win.SetIcon(appicon.Data); err != nil {
+			if err := win.SetIcon(icon); err != nil {
 				log.Printf("[icon] 设置图标失败: %v", err)
 			}
 		}
