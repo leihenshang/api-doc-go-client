@@ -18,10 +18,10 @@ import (
 	"api-doc-go-client/internal/cookiejar"
 	"api-doc-go-client/internal/runner"
 	"api-doc-go-client/internal/script"
+	"api-doc-go-client/internal/shell"
 	"api-doc-go-client/internal/varx"
 
 	codegen "github.com/leihenshang/api-doc-go-share/codegen"
-	runtime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
 // ---- 导入（Postman / OpenAPI，共享内核见 share 的 postman / openapi 包）----
@@ -849,11 +849,8 @@ func (a *App) exportDoc(format, defaultName string, opts ExportOptions) (string,
 	var path string
 	if a.headlessDir != "" {
 		path = filepath.Join(a.headlessDir, filepath.Base(name))
-	} else if ctx := a.appCtx(); ctx != nil {
-		picked, err := runtime.SaveFileDialog(ctx, runtime.SaveDialogOptions{
-			Title:           "导出",
-			DefaultFilename: name,
-		})
+	} else if shell.Ready() {
+		picked, err := shell.SaveFile("导出", name, "", nil)
 		if err != nil {
 			return "", err
 		}
@@ -874,51 +871,31 @@ func (a *App) exportDoc(format, defaultName string, opts ExportOptions) (string,
 }
 
 // ---- 自绘标题栏的窗口控制（无边框窗口下替代系统装饰）----
-// ctx 为空表示非桌面运行环境（devserver），此时静默忽略，避免 runtime 空指针。
+// 没有桌面壳时（devserver / 单测）shell.Use() 是 no-op，这里无需判空。
 
 // WindowMinimise 最小化窗口。
 func (a *App) WindowMinimise() {
-	ctx := a.appCtx()
-	if ctx == nil {
-		return
-	}
-	runtime.WindowMinimise(ctx)
+	shell.Use().Minimise()
 }
 
 // WindowToggleMaximise 最大化 / 还原窗口。
 func (a *App) WindowToggleMaximise() {
-	ctx := a.appCtx()
-	if ctx == nil {
-		return
-	}
-	runtime.WindowToggleMaximise(ctx)
+	shell.Use().ToggleMaximise()
 }
 
 // WindowIsMaximised 当前是否最大化（标题栏按钮切换图标用）。
 func (a *App) WindowIsMaximised() bool {
-	ctx := a.appCtx()
-	if ctx == nil {
-		return false
-	}
-	return runtime.WindowIsMaximised(ctx)
+	return shell.Use().IsMaximised()
 }
 
 // RevealMainWindow 从最小化 / 托盘隐藏状态恢复并显示主窗口。
 // 单实例模式下，用户从系统应用列表再次启动时由第二实例回调当前进程执行。
 func (a *App) RevealMainWindow() {
-	ctx := a.appCtx()
-	if ctx == nil {
-		return
-	}
-	runtime.WindowUnminimise(ctx)
-	runtime.WindowShow(ctx)
+	shell.Use().Unminimise()
+	shell.Use().Show()
 }
 
 // Quit 退出应用。
 func (a *App) Quit() {
-	ctx := a.appCtx()
-	if ctx == nil {
-		return
-	}
-	runtime.Quit(ctx)
+	shell.Use().Quit()
 }

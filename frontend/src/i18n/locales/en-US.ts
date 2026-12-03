@@ -1,7 +1,7 @@
 export default {
   app: {
     brand: 'api-doc-go',
-    devBadgeTitle: 'Dev build (wails dev)',
+    devBadgeTitle: 'Dev build (mygo dev)',
     minimise: 'Minimize',
     maximise: 'Maximize / restore',
     close: 'Close',

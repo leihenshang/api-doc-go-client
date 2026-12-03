@@ -11,9 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"api-doc-go-client/internal/shell"
 	"api-doc-go-client/internal/testrun"
-
-	"github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
 // RunCollectionOptions 桌面端运行集合的参数（JSON tag 与前端字段对应）。
@@ -92,11 +91,8 @@ func (a *App) ExportRunReport(format, defaultName string) (string, error) {
 	var path string
 	if a.headlessDir != "" {
 		path = filepath.Join(a.headlessDir, filepath.Base(name))
-	} else if ctx := a.appCtx(); ctx != nil {
-		picked, err := runtime.SaveFileDialog(ctx, runtime.SaveDialogOptions{
-			Title:           "导出运行报告",
-			DefaultFilename: name,
-		})
+	} else if shell.Ready() {
+		picked, err := shell.SaveFile("导出运行报告", name, "", nil)
 		if err != nil {
 			return "", err
 		}

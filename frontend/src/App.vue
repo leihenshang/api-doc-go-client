@@ -29,10 +29,9 @@ import TitleBar from '@/components/TitleBar.vue'
 import Toolbar from '@/components/Toolbar.vue'
 import TrashDialog from '@/components/TrashDialog.vue'
 import Welcome from '@/components/Welcome.vue'
-import WindowResizeHandles from '@/components/WindowResizeHandles.vue'
 import { useCloseFlow } from '@/composables/useCloseFlow'
 import { useSplitLayout } from '@/composables/useSplitLayout'
-import { api, hasWailsRuntime, onAppEvent, runtimePlatform } from '@/lib/ipc'
+import { api, hasDesktopShell, onAppEvent, runtimePlatform } from '@/lib/ipc'
 import { buildThemeOverrides } from '@/lib/naiveTheme'
 import { dialog, message } from '@/lib/notice'
 import { requestQuit } from '@/lib/quit'
@@ -77,10 +76,14 @@ const tabs = useTabsStore()
 const settings = useSettingsStore()
 const { t, locale } = useI18n()
 
-// 标记运行壳：只有 Wails 桌面壳才给窗口加外框留白 + 阴影（浏览器态留白会变成一圈白边）。
-document.documentElement.dataset.shell = hasWailsRuntime() ? 'desktop' : 'web'
+// 标记运行壳：只有桌面壳才给窗口加外框留白 + 阴影（浏览器态留白会变成一圈白边）。
+document.documentElement.dataset.shell = hasDesktopShell() ? 'desktop' : 'web'
 // 标记平台：Windows 的窗口不是逐像素透明（见 styles/base.css 的 windows 覆盖），留白会变成厚白框。
 document.documentElement.dataset.platform = runtimePlatform()
+// 窗口背景类型由壳用 query 同步告知（见 main.go 的 ?windowBg=）：
+// 只有透明窗口才画 32px 留白 + 自绘阴影；不透明窗口里那圈留白会变成实色边框。
+const windowBg = new URLSearchParams(location.search).get('windowBg')
+if (windowBg) document.documentElement.dataset.windowBg = windowBg
 
 const naiveLocale = computed(() => (locale.value === 'en-US' ? enUS : zhCN))
 const naiveDateLocale = computed(() => (locale.value === 'en-US' ? dateEnUS : dateZhCN))
@@ -1056,8 +1059,6 @@ watch(
 <template>
   <n-config-provider :locale="naiveLocale" :date-locale="naiveDateLocale" :theme="naiveTheme"
     :theme-overrides="themeOverrides">
-    <!-- Linux 无边框窗口：可见边框内侧的缩放热区（见组件注释；其他平台/浏览器态自动隐藏） -->
-    <window-resize-handles />
     <div class="app">
       <!-- 标题栏常驻：无边框窗口下即使没打开集合也要有拖动区（主题切换也放这里，未打开集合时也可用） -->
       <!-- 布局切换跟着「有没有打开的请求」走：没有请求时该按钮组不渲染 -->

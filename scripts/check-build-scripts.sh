@@ -8,7 +8,7 @@ fail=0
 bad() { echo "  ✗ $*" >&2; fail=1; }
 
 # 1) 安装包必须由**仓库里的 installer.nsi** + makensis 产出。
-#    退回 `wails build -nsis` 会换成 wails 每次重写的默认模板，
+#    改用构建工具自动生成的默认模板，
 #    丢掉自定义加固：升级前关进程、先静默卸载旧版、记住安装目录、WebView2 未就绪提示。
 grep -q 'installer\.nsi' scripts/build-win.ps1 || bad "build-win.ps1 未使用 build/windows/installer/installer.nsi"
 grep -q 'Makensis' scripts/build-win.ps1 || bad "build-win.ps1 未调用 makensis（安装包会退回默认模板）"
@@ -17,7 +17,7 @@ grep -q 'Makensis' scripts/build-win.ps1 || bad "build-win.ps1 未调用 makensi
 grep -q "GOWORK = 'off'" scripts/build-win.ps1 || bad "build-win.ps1 未设置 GOWORK=off"
 grep -q 'GOWORK=off' scripts/build-win.sh || bad "build-win.sh 未设置 GOWORK=off"
 
-# 3) 产物名必须显式带 .exe —— wails 只在「未传 -o」时才自动补后缀
+# 3) 产物名必须显式带 .exe —— 少数构建工具只在「未传 -o」时才自动补后缀
 grep -q "'-o', 'api-doc-client.exe'" scripts/build-win.ps1 || bad "build-win.ps1 正式版未显式 -o api-doc-client.exe"
 
 # 4) -clean 只允许出现在第一条构建：它清空 build\bin，后一条带的话会把前一条产物删掉

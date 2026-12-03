@@ -5,7 +5,7 @@ import (
 	"errors"
 	"path/filepath"
 
-	// 标准库的 runtime 与下面的 wails runtime 同名，这里起别名避免撞车。
+	// 标准库 runtime 起别名：业务代码里还有「运行环境」语义，避免误读。
 	goruntime "runtime"
 	"strings"
 	"sync"
@@ -18,17 +18,15 @@ import (
 	"api-doc-go-client/internal/mcpaudit"
 	"api-doc-go-client/internal/mcpauth"
 	"api-doc-go-client/internal/mocksrv"
+	"api-doc-go-client/internal/shell"
 	"api-doc-go-client/internal/testrun"
 	"api-doc-go-client/internal/tray"
 	"api-doc-go-client/internal/watch"
-
-	runtime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
 // App 暴露给前端的全部方法（Wails Bind；devserver 亦通过反射调用同一实现）。
 // 约定：集合目录（文件）是真相源；前端只通过这些方法读写。
 type App struct {
-	ctx         context.Context
 	mu          sync.Mutex
 	headlessDir string // devserver 模式：PickDirectory 直接返回该目录
 	settings    config.Settings
@@ -65,7 +63,7 @@ type App struct {
 	mcpGrants   *mcpauth.GrantStore      // 「始终允许」内存表（跨 MCP 重启存活）
 	auditor     mcpaudit.Auditor         // T3 工具调用审计器（ensureAuditor 惰性创建）
 	auditCancel func()                   // 审计事件订阅退订（Shutdown 用）
-	// signalQuit 通知「外部已在收尾」（wails dev 的 Ctrl+C 会先打到 CLI 再到我们），
+	// signalQuit 通知「外部已在收尾」（dev CLI 的 Ctrl+C 会先打到 CLI 再到我们），
 	// 让信号处理器不必自己重复退出
 	signalQuit chan struct{}
 	// quitAllowed 前端已确认退出（Alt+F4 / 系统关闭时先被 WindowShouldClose 拦截，
@@ -132,37 +130,18 @@ func (a *App) SubscribeEvents() (<-chan map[string]any, func()) {
 	}
 }
 
-// setAppCtx 记录 Wails 运行时上下文。
-//
-// P2-9：ctx 存在结构体里是 Wails 的既定形态（绑定方法不带 ctx 参数），
-// 但写入发生在 Startup / DomReady 钩子里，读取发生在任意前端调用或后台 goroutine 上，
-// 裸字段构成数据竞争。统一走 setter/getter，所有读写都在 a.mu 下。
-func (a *App) setAppCtx(ctx context.Context) {
-	a.mu.Lock()
-	a.ctx = ctx
-	a.mu.Unlock()
-}
-
-// appCtx 取 Wails 运行时上下文；非桌面环境（devserver）返回 nil。
-func (a *App) appCtx() context.Context {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return a.ctx
-}
-
-// emitAppEvent 向下行发送命名应用事件：桌面态走 Wails EventsEmit，浏览器态经
+// emitAppEvent 向下行发送命名应用事件：桌面壳经 shell.Emit，浏览器态经
 // SubscribeEvents 的信封通道由 devserver SSE 转发（事件名由载荷自带，不再硬编码）。
 // 订阅方堵塞时丢弃该事件，保证调用方（含 MCP 工具调用线程）不被慢前端拖住。
 func (a *App) emitAppEvent(name string, payload any) {
 	a.mu.Lock()
-	ctx := a.ctx
 	subs := make([]*eventSub, 0, len(a.eventSubs))
 	for _, s := range a.eventSubs {
 		subs = append(subs, s)
 	}
 	a.mu.Unlock()
-	if ctx != nil {
-		runtime.EventsEmit(ctx, name, payload)
+	if shell.Ready() {
+		shell.Use().Emit(name, payload)
 	}
 	ev := map[string]any{"name": name, "payload": payload}
 	for _, sub := range subs {
@@ -224,10 +203,9 @@ var (
 func MinWindowWidth() int  { return minContentWidth + windowFrameInset() }
 func MinWindowHeight() int { return minContentHeight + windowFrameInset() }
 
-// startup Wails 生命周期。
-// Startup Wails 生命周期钩子（必须导出：OnStartup 引用跨包方法）。
-func (a *App) Startup(ctx context.Context) {
-	a.setAppCtx(ctx)
+// Startup 是应用启动钩子：由壳在窗口创建后调用（必须在 shell.Set 之后，
+// 因为托盘与 MCP 的回调会立刻用到壳）。
+func (a *App) Startup() {
 	a.signalQuit = make(chan struct{})
 	a.watchSignals()
 	// T2/T3：把授权 UI 桥与审计器注入内嵌 MCP 服务（开关关时授权链为 nil；审计恒开）。
@@ -245,17 +223,16 @@ func (a *App) Startup(ctx context.Context) {
 	a.applyTray(trayResidentOf(a.settings.TrayCloseAction))
 }
 
-// DomReady Wails 生命周期钩子：窗口与 WebView 就绪、首帧渲染前，把初始几何收敛到屏幕内再显示窗口。
+// Ready 在页面就绪后调用：把初始几何收敛到屏幕内再显示窗口。
 //
-// 为什么需要：Wails 的 Width/Height 是**逻辑像素**，高分屏（如 125% 缩放）下逻辑屏可能只有
-// 1536×960，而首选 1600×1000 放不下 —— 系统会把它按工作区居中，于是顶部/底部被推出屏幕
-// （实测：逻辑屏 1536×960 时窗口矩形 T=-33、B=945）。ScreenGetAll 返回的 Size 恰好是逻辑像素，
-// 用它判断：放得下就保持首选尺寸并居中，放不下就直接最大化（Windows 侧 Wails 已按工作区裁剪客户区，
-// 任务栏自动让开）。窗口先隐藏（main.go 的 StartHidden），自适应完再 Show，避免启动闪一下再跳。
-func (a *App) DomReady(ctx context.Context) {
-	a.setAppCtx(ctx)
-	a.fitInitialWindow(ctx)
-	runtime.WindowShow(ctx)
+// 为什么需要：窗口宽高是**逻辑像素**，高分屏（如 125% 缩放）下逻辑屏可能只有 1536×960，
+// 而首选 1600×1000 放不下 —— 系统会把它按工作区居中，于是顶部/底部被推出屏幕
+// （实测：逻辑屏 1536×960 时窗口矩形 T=-33、B=945）。壳给的屏幕尺寸恰好是逻辑像素，
+// 用它判断：放得下就保持首选尺寸并居中，放不下就直接最大化。
+// 窗口先隐藏（Hidden），自适应完再 Show，避免启动闪一下再跳。
+func (a *App) Ready() {
+	a.fitInitialWindow()
+	shell.Use().Show()
 }
 
 // SetQuitAllowed 前端在确认退出后调用：把关闭守卫放行（见 WindowShouldClose 注释）。
@@ -265,12 +242,12 @@ func (a *App) SetQuitAllowed(allowed bool) {
 	a.mu.Unlock()
 }
 
-// OnBeforeClose 拦截系统关闭（Alt+F4 / 任务栏 / 系统关闭），让前端先确认未保存改动。
+// ShouldClose 拦截系统关闭（Alt+F4 / 任务栏 / 系统关闭），让前端先确认未保存改动。
 // 返回 true = 阻止关闭；false = 放行。
 //
-// 与 OnShutdown 的配合：前端确认退出后先调 SetQuitAllowed(true) 再 Quit()。
+// 与 Shutdown 的配合：前端确认退出后先调 SetQuitAllowed(true) 再 Quit()。
 // 之所以需要这个守卫：避免「前端调 Quit() 时若某些平台仍触发关闭回调」造成反复拦截/确认的循环。
-func (a *App) OnBeforeClose(ctx context.Context) bool {
+func (a *App) ShouldClose() bool {
 	a.mu.Lock()
 	allowed := a.quitAllowed
 	a.quitAllowed = false
@@ -278,29 +255,22 @@ func (a *App) OnBeforeClose(ctx context.Context) bool {
 	if allowed {
 		return false
 	}
-	runtime.EventsEmit(ctx, "app:close-requested", nil)
+	shell.Use().Emit("app:close-requested", nil)
 	return true
 }
 
 // fitInitialWindow 按主屏可用范围决定初始尺寸：放得下 = 首选尺寸居中，放不下 = 最大化。
-func (a *App) fitInitialWindow(ctx context.Context) {
-	screens, err := runtime.ScreenGetAll(ctx)
-	if err != nil || len(screens) == 0 {
+func (a *App) fitInitialWindow() {
+	width, height, ok := shell.Use().PrimaryScreen()
+	if !ok {
 		return // 拿不到屏幕信息：保持 main.go 里的安全下限尺寸，交给系统摆放
 	}
-	screen := screens[0]
-	for _, s := range screens {
-		if s.IsPrimary {
-			screen = s
-			break
-		}
-	}
-	if windowFitsScreen(screen.Size.Width, screen.Size.Height) {
-		runtime.WindowSetSize(ctx, preferredWindowWidth, preferredWindowHeight)
-		runtime.WindowCenter(ctx)
+	if windowFitsScreen(width, height) {
+		shell.Use().SetSize(preferredWindowWidth, preferredWindowHeight)
+		shell.Use().Center()
 		return
 	}
-	runtime.WindowMaximise(ctx)
+	shell.Use().Maximise()
 }
 
 // windowFitsScreen 首选尺寸能否完整放进该屏幕（含任务栏预留与四周留白）。
@@ -319,20 +289,18 @@ func (a *App) PickDirectory() (string, error) {
 	if a.headlessDir != "" {
 		return a.headlessDir, nil
 	}
-	ctx := a.appCtx()
-	if ctx == nil {
+	if !shell.Ready() {
 		return "", errors.New("应用未就绪")
 	}
-	return runtime.OpenDirectoryDialog(ctx, runtime.OpenDialogOptions{Title: "选择集合目录"})
+	return shell.PickDirectory("选择集合目录")
 }
 
 // PickFile 选择本地文件（multipart 上传用）。
 func (a *App) PickFile() (string, error) {
-	ctx := a.appCtx()
-	if ctx == nil {
+	if !shell.Ready() {
 		return "", errors.New("应用未就绪")
 	}
-	return runtime.OpenFileDialog(ctx, runtime.OpenDialogOptions{Title: "选择上传文件"})
+	return shell.PickFile("选择上传文件")
 }
 
 // PickGrpcProtoFiles 选择 .proto 定义（可多选，带 .proto 过滤）：gRPC 请求的「导入 / 更新定义」用。
@@ -340,13 +308,11 @@ func (a *App) PickFile() (string, error) {
 // 必须支持多选：一个服务的定义常拆在多个文件（service 与 message 分文件 + 同目录互相 import），
 // 分开导入会因「import 依赖还没进集合」而解析失败（设计文档 D2/G2.2）。
 func (a *App) PickGrpcProtoFiles() ([]string, error) {
-	ctx := a.appCtx()
-	if ctx == nil {
+	if !shell.Ready() {
 		return nil, errors.New("应用未就绪")
 	}
-	return runtime.OpenMultipleFilesDialog(ctx, runtime.OpenDialogOptions{
-		Title:   "选择 .proto 定义",
-		Filters: []runtime.FileFilter{{DisplayName: "Proto 定义 (*.proto)", Pattern: "*.proto"}},
+	return shell.PickFiles("选择 .proto 定义", []shell.Filter{
+		{Name: "Proto 定义 (*.proto)", Extensions: []string{"proto"}},
 	})
 }
 

@@ -126,7 +126,7 @@ function onMenu(key: string | number): void {
 /* 嵌入标题栏：不再有自己的高度/边框/底色，由标题栏统一排版。
    整组控件显式 no-drag —— 标题栏是可拖动区，不加会让点击集合/环境变成拖窗口。 */
 .toolbar {
-  --wails-draggable: no-drag;
+  --app-region: no-drag;
   display: flex;
   align-items: center;
   gap: 8px;

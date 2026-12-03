@@ -8,8 +8,7 @@ import (
 
 	"api-doc-go-client/internal/config"
 	"api-doc-go-client/internal/mcpaudit"
-
-	"github.com/wailsapp/wails/v2/pkg/runtime"
+	"api-doc-go-client/internal/shell"
 )
 
 // auditFileName 审计日志文件名（落用户配置目录；0600，不进集合/不同步）。
@@ -83,19 +82,11 @@ func (a *App) ExportMCPAudit(dest string) (string, error) {
 		return "", errors.New("审计器不可用（配置目录不可写）")
 	}
 	if dest == "" {
-		a.mu.Lock()
-		ctx := a.ctx
-		a.mu.Unlock()
-		if ctx == nil {
+		if !shell.Ready() {
 			return "", errors.New("当前形态不支持系统保存框，请传入目标路径")
 		}
-		chosen, err := runtime.SaveFileDialog(ctx, runtime.SaveDialogOptions{
-			Title:           "导出 MCP 审计日志",
-			DefaultFilename: auditFileName,
-			Filters: []runtime.FileFilter{{
-				DisplayName: "JSON Lines (*.jsonl)",
-				Pattern:     "*.jsonl",
-			}},
+		chosen, err := shell.SaveFile("导出 MCP 审计日志", auditFileName, "", []shell.Filter{
+			{Name: "JSON Lines (*.jsonl)", Extensions: []string{"jsonl"}},
 		})
 		if err != nil {
 			return "", err

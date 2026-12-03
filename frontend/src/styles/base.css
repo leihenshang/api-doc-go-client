@@ -178,7 +178,7 @@ body.dragging.row * {
   /* 窗口外框圆角（轻微）：外壳按此裁切，圆角外透出桌面背景 */
   --app-radius-window: 10px;
   /* 窗口外框留白：给 .app 的 box-shadow 留出绘制空间（否则阴影被窗口矩形裁掉）。
-     浏览器态默认 0；只有 Wails 桌面壳（data-shell=desktop）才启用，见下方规则。 */
+     浏览器态默认 0；只有透明桌面壳（data-shell=desktop + data-window-bg=transparent）才启用。 */
   --app-frame-gap: 0px;
   /* 窗口外阴影：让无边框窗口和桌面上其它窗口有明显层次（浅色桌面用中性灰） */
   --app-shadow-window: none;
@@ -194,7 +194,7 @@ body.dragging.row * {
    取 32px = 28 + 4px 余量；改下面的模糊/偏移/扩散后必须重测这个值，不能拍脑袋写。
 
    （Windows 不用这套：窗口不透明，留白=0，见文件下方的 windows 覆盖。） */
-:root[data-shell='desktop'] {
+:root[data-shell='desktop'][data-window-bg='transparent'] {
   --app-frame-gap: 32px;
   /* 两层阴影（对齐参考图那种「大扩散、无硬边」的悬浮感）：
      ① 0/2px 贴边阴影——只负责把窗口边缘从背景里"切"出来，很淡；
@@ -202,9 +202,20 @@ body.dragging.row * {
   --app-shadow-window: 0 2px 4px rgba(0, 0, 0, 0.05), 0 8px 32px -6px rgba(0, 0, 0, 0.16);
 }
 
+/* 不透明窗口（当前默认，见 main.go 的 shellTransparent）：窗口自己就是一整块，
+   留白、自绘阴影与 CSS 圆角只会变成一圈实色边/直角缺口，全部归零。 */
+:root[data-shell='desktop'][data-window-bg='opaque'] {
+  --app-frame-gap: 0px;
+  --app-shadow-window: none;
+  --app-radius-window: 0px;
+}
+
 /* 最大化（双击标题栏 / 标题栏按钮 / Win+↑）时窗口铺满屏幕：圆角会让四角透出桌面
-   （窗口本身是透明的），故归零。状态由 TitleBar 写到根节点的 data-window 上。 */
-:root[data-window='max'] {
+   （窗口本身是透明的），故归零。状态由 TitleBar 写到根节点的 data-window 上。
+   第二行是给透明窗口用的更高特异性规则：`[data-window-bg='transparent']` 那组
+   带两个属性选择器，与它的优先级相同，必须显式压过它。 */
+:root[data-window='max'],
+:root[data-shell='desktop'][data-window-bg='transparent'][data-window='max'] {
   --app-radius-window: 0px;
   --app-frame-gap: 0px;
   --app-shadow-window: none;
@@ -288,20 +299,19 @@ body.dragging.row * {
 
 /* 暗色窗口外阴影：深色桌面上更重一档，否则与背景糊在一起。
    尾巴实测 24px（留白 32px，余量 8px），别再把 blur 调到 30 以上。 */
-:root[data-theme='dark'][data-shell='desktop'] {
+:root[data-theme='dark'][data-shell='desktop'][data-window-bg='transparent'] {
   --app-shadow-window: 0 2px 4px rgba(0, 0, 0, 0.35), 0 8px 26px -6px rgba(0, 0, 0, 0.55);
 }
 
 /* Windows：窗口**没有真正的逐像素透明**。
-   Wails 在 Win11 22H2+ 走 DWMWA_SYSTEMBACKDROP_TYPE（Mica / Acrylic 这类系统材质），
+   Win11 22H2+ 走 DWMWA_SYSTEMBACKDROP_TYPE（Mica / Acrylic 这类系统材质），
    更早的系统退化成 SetWindowCompositionAttribute(ACCENT_ENABLE_BLURBEHIND)；
    两条路都会把页面透明的像素填成系统材质（浅色下几乎是白的）。
    于是"给阴影留的 32px 透明边"在 Windows 上变成窗口四周一圈厚白框 —— 阴影反而画在白底上，
    看起来就是"外框有一圈厚边框"（截图与实测见 doc/ui-review-2026-10-18 §11）。
 
    所以 Windows 不画自绘外框：留白归零（内容直接铺到窗口边）、圆角归零（Win11 的圆角由 DWM 给，
-   CSS 再裁一次会在四角露出窗口底色）、自绘阴影关掉（Frameless 下系统仍会给 Aero 阴影，
-   见 windows.Options.DisableFramelessWindowDecorations 的默认值 false）。 */
+   CSS 再裁一次会在四角露出窗口底色）、自绘阴影关掉（Frameless 下系统仍会给 Aero 阴影）。 */
 :root[data-shell='desktop'][data-platform='windows'] {
   --app-frame-gap: 0px;
   --app-radius-window: 0px;

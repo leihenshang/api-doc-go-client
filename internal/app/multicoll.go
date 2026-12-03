@@ -19,7 +19,7 @@ import (
 //
 // 设计：App 从「一个 coll 槽位」改成「一张按**工作目录**索引的表 + 一个活动根」。
 // 所有**集合级**导出方法仍只经 requireCollection() 解析集合，因此这次改造不需要改动
-// 那百余个方法（导出方法约 115，见 frontend/src/lib/ipc.ts）的签名（也就不会牵动 frontend/wailsjs 的生成绑定与 devserver 反射桥的
+// 那百余个方法（导出方法约 115，见 frontend/src/lib/ipc.ts）的签名（也就不会牵动前端 ipc.ts 的桥与 devserver 反射桥的
 // 参数个数校验）；需要显式指定「非活动根」的动作（列根、切换、关闭、重载、跨根搜索/移动）
 // 才走新增的带 root 参数方法。
 //

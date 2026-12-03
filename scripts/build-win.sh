@@ -2,7 +2,7 @@
 # 在 Linux 上交叉编译 Windows exe（纯 Go，无 CGO）。
 #
 # 能做什么：产出一个可双击运行的 api-doc-client.exe，用来让人先试。
-# 不能做什么：出不了 NSIS 安装包，也没有 wails 生成的 exe 资源（图标/版本信息/DPI manifest）——
+# 不能做什么：出不了 NSIS 安装包，也没有安装器写进 exe 的资源（图标/版本信息/DPI manifest）——
 #           正式发布请在 Windows 上跑 scripts/build-win.ps1。
 #
 # 用法：scripts/build-win.sh              # 正式版
@@ -25,8 +25,8 @@ for a in "$@"; do
   esac
 done
 
-VER=$(grep -oP '"productVersion"\s*:\s*"\K[^"]+' wails.json | head -1)
-[ -n "$VER" ] || { echo "wails.json 缺少 productVersion" >&2; exit 1; }
+VER=$(grep -oP '"version"\s*:\s*"\K[^"]+' mygo.json | head -1)
+[ -n "$VER" ] || { echo "mygo.json 缺少 version" >&2; exit 1; }
 
 if [ "$FRONT" = 1 ]; then
   echo "[build-win] 构建前端"
@@ -34,7 +34,7 @@ if [ "$FRONT" = 1 ]; then
 fi
 [ -f frontend/dist/index.html ] || { echo "缺少 frontend/dist（先跑 npm run build）" >&2; exit 1; }
 
-TAGS="desktop,production"
+TAGS="mygo"
 OUT="build/bin/api-doc-client.exe"
 if [ -n "$DEV" ]; then
   TAGS="$TAGS,devbuild"

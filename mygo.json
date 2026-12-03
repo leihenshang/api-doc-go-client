@@ -1,0 +1,11 @@
+{
+  "name": "api-doc-go",
+  "identifier": "com.leishen.apidocgo",
+  "version": "0.1.9",
+  "devCommand": "npm --prefix frontend run dev",
+  "devUrl": "http://localhost:5275",
+  "buildCommand": "npm --prefix frontend run build",
+  "frontendDist": "frontend/dist",
+  "bindings": ".tmp/mygo-bindings.ts",
+  "out": "build/mygo"
+}

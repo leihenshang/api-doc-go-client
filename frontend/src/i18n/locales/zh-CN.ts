@@ -1,7 +1,7 @@
 export default {
   app: {
     brand: 'api-doc-go',
-    devBadgeTitle: '开发版（wails dev）',
+    devBadgeTitle: '开发版（mygo dev）',
     minimise: '最小化',
     maximise: '最大化 / 还原',
     close: '关闭',

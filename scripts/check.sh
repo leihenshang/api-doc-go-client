@@ -79,6 +79,11 @@ if [[ "$MODE" != "e2e-ui" ]]; then
   step "go build"
   (cd "$ROOT" && go build ./...)
 
+  # 免 cgo 是换 mygo 壳的核心收益：这条步骤保证任意机器都能出 linux 二进制，
+  # 也顺带守住「谁不小心 import 了需要 cgo 的包」。
+  step "go build（CGO_ENABLED=0，验证免 cgo）"
+  (cd "$ROOT" && CGO_ENABLED=0 go build -o /dev/null .)
+
   step "go vet"
   (cd "$ROOT" && go vet ./...)
 

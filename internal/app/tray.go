@@ -15,9 +15,8 @@ import (
 	"time"
 
 	"api-doc-go-client/internal/config"
+	"api-doc-go-client/internal/shell"
 	"api-doc-go-client/internal/tray"
-
-	"github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
 // trayResidentOf 由「关闭窗口时」的取值派生是否常驻托盘：非「直接退出」（即 ask / tray）就常驻。
@@ -47,15 +46,11 @@ func (a *App) applyTray(enabled bool) {
 
 // trayShow 显示主窗口（托盘菜单「显示主窗口」与双击图标共用）。
 func (a *App) trayShow() {
-	ctx := a.appCtx()
-	if ctx == nil {
-		return
-	}
-	runtime.WindowUnminimise(ctx)
-	runtime.WindowShow(ctx)
+	shell.Use().Unminimise()
+	shell.Use().Show()
 	// 隐藏前是最大化（全屏）→ 恢复时重新最大化，否则 WindowHide/Show 会退回普通窗口尺寸。
 	if a.trayWasMaximised.Load() {
-		runtime.WindowMaximise(ctx)
+		shell.Use().Maximise()
 	}
 }
 
@@ -68,10 +63,6 @@ func (a *App) trayQuit() {
 // HideToTray 驻留模式下前端调用的「关闭窗口 = 隐藏」。
 // 数据仍在内存/磁盘，无需走未保存确认；隐藏即可。
 func (a *App) HideToTray() {
-	ctx := a.appCtx()
-	if ctx == nil {
-		return
-	}
 	// 兜底：隐藏前确保托盘已起。正常路径下开启驻留时就已启动，
 	// 但前端可以在任何时刻调到这里 —— 没有托盘图标就把窗口藏起来，应用将再也唤不回来。
 	// 审核 M#5：Start 只是「发起」；onReady panic（如无 DBus/SNI 宿主、图标设置失败）时
@@ -79,10 +70,10 @@ func (a *App) HideToTray() {
 	a.applyTray(true)
 	if !a.ensureTray().WaitReady(1200 * time.Millisecond) {
 		log.Printf("tray: 未就绪，HideToTray 退化为最小化（避免应用不可达）")
-		runtime.WindowMinimise(ctx)
+		shell.Use().Minimise()
 		return
 	}
 	// 记住隐藏前的最大化态（WindowHide 不保留它），供 trayShow 恢复时重新最大化。
-	a.trayWasMaximised.Store(runtime.WindowIsMaximised(ctx))
-	runtime.WindowHide(ctx)
+	a.trayWasMaximised.Store(shell.Use().IsMaximised())
+	shell.Use().Hide()
 }

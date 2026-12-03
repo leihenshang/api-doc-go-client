@@ -18,6 +18,14 @@
   ⚠️ makensis 缺失时 `wails build -nsis` **只打印一句 warning 就返回成功**，
      会得到「构建通过但没有安装包」的假象，因此本脚本开头就硬性检查。
 
+  ⚠️ 迁移 mygo 后的已知断点（2026-12-03，migrate-to-mygo 分支）：
+     - 本脚本仍调用 `wails build` 来「构建 exe + 生成 wails_tools.nsh 与 WebView2 引导器」，
+       但 wails 依赖已从 go.mod 移除，因此这一步当前**不可用**；
+     - installer.nsi 经 !include 依赖 wails_tools.nsh（.gitignore 里、由 wails 每次生成），
+       所以不能只把 `wails build` 换成 `go build`；
+     - 待阶段 2 处理：要么把 wails_tools.nsh 固化进仓库，要么改用 mygo 自带的 NSIS 打包。
+     Linux 侧的 scripts/build-deb.sh 与 scripts/build-win.sh（交叉编译）已切到 mygo，可用。
+
 .EXAMPLE
   ./scripts/build-win.ps1                        # amd64，仅正式版
   ./scripts/build-win.ps1 -Dev                   # 正式版 + 开发版（可并存安装）

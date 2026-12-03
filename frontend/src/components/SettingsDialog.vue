@@ -21,7 +21,7 @@ const settings = useSettingsStore()
 const coll = useCollectionStore()
 
 // ---- 检查更新 ----
-// 版本号由 lib/version.ts 提供（与 wails.json / package.json 三门禁一致），
+// 版本号由 lib/version.ts 提供（与 mygo.json / package.json 三门禁一致），
 // 这里把它传给 Go 侧做比较，避免「界面显示的版本」和「比较用的版本」不是同一个。
 const checking = ref(false)
 const updateInfo = ref<import('@/types').UpdateInfo | null>(null)

@@ -93,7 +93,7 @@ func decodeImageBase64(s string) ([]byte, error) {
 }
 
 // DocAssetHandler 文档图片的只读路由：GET /doc-assets/<sha256>。
-// 生产由 wails AssetServer.Handler 兜底（dist 里没有该路径），devserver 直接挂在 mux 上。
+// 生产由桌面壳的 scheme handler 兜底（dist 里没有该路径），devserver 直接挂在 mux 上。
 func (a *App) DocAssetHandler() http.Handler { return http.HandlerFunc(a.serveDocAsset) }
 
 func (a *App) serveDocAsset(w http.ResponseWriter, r *http.Request) {

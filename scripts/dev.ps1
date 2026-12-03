@@ -1,18 +1,18 @@
 ﻿<#
 .SYNOPSIS
-  启动 wails dev，并在 Ctrl+C / 退出时确保「一次 Ctrl+C 结束全部」。
+  启动 mygo dev，并在 Ctrl+C / 退出时确保「一次 Ctrl+C 结束全部」。
 
 .DESCRIPTION
-  为什么需要这个包装器：`wails dev` 在 Windows 上的进程树清理不可靠 ——
+  为什么需要这个包装器：CLI 在 Windows 上的进程树清理不可靠（Wails 时代实测，mygo 未复测）——
   实测把 CLI 连同整棵树杀掉之后，它拉起的应用进程（api-doc-client-dev.exe，仍占 34115）
   与前端 vite（node，仍占 vite 端口）都还活着，终端提示符也不回来，
   看起来就是「Ctrl+C 停不掉开发服务」。
 
   本脚本的清理分四步（逐层兜底）：
-    1. 结束 wails CLI 及其子进程（taskkill /T）；
-    2. 按进程名兜底：wails.exe、api-doc-client*.exe；
-    3. 按端口兜底：wails devserver(34115/34116) 与 vite(5173/5273-5275)——
-       只杀「进程名属于 node/wails/api-doc-*」的持有者，避免误杀你别的 dev server；
+    1. 结束 CLI 及其子进程（taskkill /T）；
+    2. 按进程名兜底：mygo.exe、api-doc-client*.exe；
+    3. 按端口兜底（vite 5173/5273-5275；mygo 无内置 devserver）——
+       只杀「进程名属于 node/mygo/api-doc-*」的持有者，避免误杀你别的 dev server；
     4. 复查端口并打印结果，不留糊涂账。
 
 .EXAMPLE
@@ -21,9 +21,9 @@
 #>
 [CmdletBinding()]
 param(
-  # 透传给 wails dev 的参数
+  # 透传给 mygo dev 的参数
   [Parameter(ValueFromRemainingArguments = $true)]
-  [string[]]$WailsArgs = @()
+  [string[]]$DevArgs = @()
 )
 
 # 注意：这里必须是 Continue —— 原生命令（taskkill）把「进程已不存在」写进 stderr 时，
@@ -35,12 +35,12 @@ Set-Location $root
 function Write-Info($msg) { Write-Host "[dev] $msg" -ForegroundColor Cyan }
 function Write-Warn2($msg) { Write-Host "[dev] $msg" -ForegroundColor Yellow }
 
-# 兜底目标：进程名（wails CLI 与应用）
-$targetNames = @('wails', 'api-doc-client', 'api-doc-client-dev')
-# 兜底目标：端口（wails devserver 与 vite）。vite 的端口随配置浮动，这里覆盖常见几个。
-$targetPorts = @(34115, 34116, 5173, 5273, 5274, 5275, 5276)
+# 兜底目标：进程名（mygo CLI 与应用）
+$targetNames = @('mygo', 'api-doc-client', 'api-doc-client-dev')
+# 兜底目标：端口（vite）。vite 的端口随配置浮动，这里覆盖常见几个。
+$targetPorts = @(5173, 5273, 5274, 5275, 5276)
 # 允许按端口杀的进程名（避免误杀无关服务，例如你自己在跑的别的 dev server）
-$portKillNames = @('node', 'wails', 'api-doc-client', 'api-doc-client-dev')
+$portKillNames = @('node', 'mygo', 'api-doc-client', 'api-doc-client-dev')
 
 function Invoke-Kill {
   param([int]$TargetPid, [string]$Why)
@@ -56,8 +56,8 @@ function Stop-DevTree {
 
   # 1) CLI 及其子进程
   if ($CliPid -gt 0) {
-    Write-Info "结束 wails CLI (pid $CliPid) 及其子进程…"
-    Invoke-Kill -TargetPid $CliPid -Why 'wails dev 主进程'
+    Write-Info "结束 dev CLI (pid $CliPid) 及其子进程…"
+    Invoke-Kill -TargetPid $CliPid -Why 'mygo dev 主进程'
   }
   Start-Sleep -Milliseconds 400
 
@@ -101,12 +101,12 @@ function Stop-DevTree {
 
 $cli = $null
 try {
-  Write-Info ("启动 wails dev {0}" -f ($WailsArgs -join ' '))
+  Write-Info ("启动 mygo dev {0}" -f ($DevArgs -join ' '))
   # Start-Process 拿到可强杀的 pid；-NoNewWindow 让日志直接打到当前终端
-  $cli = Start-Process -FilePath 'wails' -ArgumentList (@('dev') + $WailsArgs) -NoNewWindow -PassThru
-  Write-Info ("wails CLI pid = {0}（按 Ctrl+C 结束全部；再按一次强制退出）" -f $cli.Id)
+  $cli = Start-Process -FilePath 'mygo' -ArgumentList (@('dev') + $DevArgs) -NoNewWindow -PassThru
+  Write-Info ("mygo CLI pid = {0}（按 Ctrl+C 结束全部；再按一次强制退出）" -f $cli.Id)
   $cli.WaitForExit()
-  Write-Info ("wails dev 已退出（exit={0}）" -f $cli.ExitCode)
+  Write-Info ("mygo dev 已退出（exit={0}）" -f $cli.ExitCode)
 }
 catch {
   Write-Warn2 ("启动/运行出错: {0}" -f $_.Exception.Message)

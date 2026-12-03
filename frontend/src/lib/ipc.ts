@@ -1,7 +1,7 @@
-// 与 Go 侧通信的唯一入口：
-//   - Wails 运行时：window.go.app.App.<Method>(args…)（bindings 注入）
-//   - 浏览器开发：POST /api/App/<Method>（vite 代理到 cmd/devserver）
-// 两态走同一套 App 方法，前端无感知。
+// 与 Go 侧通信的唯一入口：POST /api/App/<Method>（body 为参数数组）。
+//   - 桌面壳（mygo）：自定义 scheme mygo://localhost 下的同源 fetch；
+//   - 浏览器开发：vite 代理到 cmd/devserver。
+// 两种形态走同一套 App 方法与同一套 HTTP 桥，前端不感知壳的差异。
 import { i18n } from '@/i18n'
 import type {
   AuthzDecision,
@@ -49,18 +49,19 @@ import type {
   TrashPreview,
 } from '@/types'
 
-type WailsMethods = Record<string, (...args: unknown[]) => Promise<unknown>>
-
-// Wails 绑定按「包名」注册：本仓库为 window.go.app.App（见 frontend/wailsjs/go/app/App.js）。
-// 兼容 go.main.App 写法，避免硬编码查不到而静默回退到 HTTP。
-function wailsApp(): WailsMethods | undefined {
-  const go = (window as unknown as { go?: Record<string, { App?: WailsMethods }> }).go
-  return go?.app?.App ?? go?.main?.App
-}
-
-/** 是否运行在 Wails 桌面壳内：窗口控制等能力仅桌面端可用。 */
-export function hasWailsRuntime(): boolean {
-  return wailsApp() !== undefined
+/**
+ * 是否运行在桌面壳内：窗口控制与窗口背景等能力仅桌面端可用。
+ *
+ * 判据是 mygo 注入的 bridge（`window.__mygo`），**不能只看 location.protocol**：
+ * `mygo dev` 下窗口加载的是 http://localhost:5173（vite dev server），协议不是 mygo:，
+ * 但那仍然是桌面窗口 —— 只看协议会把它当成浏览器态，于是前端不画窗口背景，
+ * 配合原生透明窗口就成了「窗口看不见」。
+ *
+ * 浏览器态（devserver / Playwright）没有 __mygo，仍按 web 处理。
+ */
+export function hasDesktopShell(): boolean {
+  const w = window as unknown as { __mygo?: unknown }
+  return w.__mygo !== undefined || location.protocol === 'mygo:'
 }
 
 /**
@@ -78,11 +79,8 @@ export function runtimePlatform(): 'windows' | 'darwin' | 'linux' | 'other' {
   return 'other'
 }
 
-/**
- * 订阅 Go 侧 EventsEmit（桌面端）；devserver 无此通道。
- * 统一转发为 window CustomEvent，App 用 addEventListener 接。
- */
-/** 浏览器态的 SSE 事件桥（devserver /api/events）：按事件名分发，多条 handler 共用一条连接。 */
+/** 事件桥（GET /api/events）：按事件名分发，多条 handler 共用一条连接。
+ * 桌面壳与 devserver 都由 Go 侧提供这条流，所以两种形态走同一条路径。 */
 let eventSource: EventSource | null = null
 const eventHandlers = new Map<string, Set<(payload: unknown) => void>>()
 
@@ -100,39 +98,37 @@ function ensureEventSource(): void {
 }
 
 export function onAppEvent(name: string, handler: (payload: unknown) => void): void {
-  const rt = (window as unknown as {
-    runtime?: { EventsOn?: (n: string, cb: (d: unknown) => void) => void }
-  }).runtime
-  if (rt?.EventsOn) {
-    rt.EventsOn(name, handler)
-    return
-  }
-  // 浏览器调试：无 Wails 事件总线，走 devserver 的 SSE
   ensureEventSource()
   if (!eventHandlers.has(name)) eventHandlers.set(name, new Set())
   eventHandlers.get(name)?.add(handler)
 }
 
-/** 自绘标题栏的窗口控制（无边框模式下替代系统装饰）。 */
+/** 自绘标题栏的窗口控制（无边框模式下替代系统装饰）。浏览器态没有窗口，全部 no-op。 */
 export const windowCtl = {
-  minimise: (): void => void wailsApp()?.WindowMinimise(),
-  toggleMaximise: (): void => void wailsApp()?.WindowToggleMaximise(),
-  // 先放行关闭守卫（见 Go 侧 WindowShouldClose）再 Quit，避免程序化退出被 Alt+F4 拦截逻辑挡住
+  minimise: (): void => {
+    if (hasDesktopShell()) void call<null>('WindowMinimise')
+  },
+  toggleMaximise: (): void => {
+    if (hasDesktopShell()) void call<null>('WindowToggleMaximise')
+  },
+  // 先放行关闭守卫（见 Go 侧 ShouldClose）再 Quit，避免程序化退出被 Alt+F4 拦截逻辑挡住
   quit: async (): Promise<void> => {
-    await wailsApp()?.SetQuitAllowed(true)
-    await wailsApp()?.Quit()
+    if (!hasDesktopShell()) return
+    await call<null>('SetQuitAllowed', true)
+    await call<null>('Quit')
   },
   // 任务栏驻留开启时的「关闭」：隐藏窗口（数据仍在，托盘菜单可再唤出）
-  hideToTray: (): void => void wailsApp()?.HideToTray(),
-  isMaximised: async (): Promise<boolean> => (await wailsApp()?.WindowIsMaximised()) === true,
+  hideToTray: (): void => {
+    if (hasDesktopShell()) void call<null>('HideToTray')
+  },
+  isMaximised: async (): Promise<boolean> => {
+    if (!hasDesktopShell()) return false
+    return (await call<boolean>('WindowIsMaximised')) === true
+  },
 }
 
 async function call<T>(method: string, ...args: unknown[]): Promise<T> {
-  const fn = wailsApp()?.[method]
-  if (fn) {
-    return fn(...args) as Promise<T>
-  }
-  // devserver 反射桥要求：POST + application/json（跨站简单请求打不进来）。
+  // 反射桥要求：POST + application/json（跨站简单请求打不进来）。
   // 若 devserver 用 -token 启动（绑非回环地址时必填），令牌从 localStorage 读并随请求带上。
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }
   const devToken = localStorage.getItem('dev.token')
@@ -143,7 +139,8 @@ async function call<T>(method: string, ...args: unknown[]): Promise<T> {
     body: JSON.stringify(args),
   })
   const text = await res.text()
-  // 桌面端若误走 HTTP（Wails 资源服务对 POST 返回 405），这里给出可定位的报错而非 JSON 解析异常
+  // 壳的 scheme handler 未接线时（例如直接打开 dist 里的 index.html），这里给出可定位的报错
+  // 而不是把 HTML 当 JSON 解析后抛一个看不懂的异常。
   if (!res.ok || !text.trim().startsWith('{')) {
     throw new Error(i18n.global.t('ipc.callFailed', { method, status: res.status }))
   }
@@ -425,7 +422,7 @@ export const api = {
   stopMock: () => call<null>('StopMock'),
   mockStatus: () => call<MockStatus>('MockStatus'),
   // 预留（无 UI 入口）：活动根版同步门面。多根改造后 UI 一律走下面的 *For 变体（显式传根），
-  // 这几个「隐式活动根」入口保留以维持与 Go 门面 / wailsjs 绑定的契约对齐，暂无调用方。
+  // 这几个「隐式活动根」入口保留以维持与 Go 门面的契约对齐，暂无调用方。
   getSyncBind: () => call<SyncBindInfo>('GetSyncBind'),
   setSyncBind: (serverUrl: string, projectId: number, mode: string, token: string) =>
     call<SyncBindInfo>('SetSyncBind', serverUrl, projectId, mode, token),

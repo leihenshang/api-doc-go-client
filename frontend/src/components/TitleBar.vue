@@ -1,12 +1,12 @@
 <script setup lang="ts">
-// 自绘标题栏（主窗口无边框）：拖动区靠 CSS `--wails-draggable`，
+// 自绘标题栏（主窗口无边框）：拖动区靠 CSS `--app-region`，
 // 非桌面壳（浏览器 / devserver）下不渲染窗口控制按钮。
 // 右侧常驻主题切换按钮：未打开集合时也能改配色（工具栏那时还没渲染）。
-// 双击拖动区 = 最大化 / 还原（Windows 标题栏习惯）：Wails 的拖动默认延后到 mousemove
-// （runtime 里 flags.deferDragToMouseMove = true），静止双击不会进入系统移动循环，
-// 所以这里能正常收到 dblclick，直接调 WindowToggleMaximise 即可 —— 注意这不是「真全屏」，
+// 双击拖动区 = 最大化 / 还原（Windows 标题栏习惯）：拖动由 --app-region 交给壳，
+// 静止双击不会进入系统移动循环，所以这里能正常收到 dblclick，调 WindowToggleMaximise 即可 ——
+// 注意这不是「真全屏」，
 // 行为与系统标题栏一致（占满工作区，不盖任务栏）。
-import { api, hasWailsRuntime, windowCtl } from '@/lib/ipc'
+import { api, hasDesktopShell, windowCtl } from '@/lib/ipc'
 import { requestQuit } from '@/lib/quit'
 import { APP_VERSION } from '@/lib/version'
 import { CloseOutline, CopyOutline, MoonOutline, RemoveOutline, SquareOutline, SunnyOutline } from '@vicons/ionicons5'
@@ -19,7 +19,7 @@ const props = defineProps<{ dark: boolean; layout?: 'right' | 'bottom' | null }>
 const emit = defineEmits<{ 'toggle-theme': []; 'set-layout': [layout: 'right' | 'bottom'] }>()
 
 const { t } = useI18n()
-const customChrome = hasWailsRuntime()
+const customChrome = hasDesktopShell()
 const maximised = ref(false)
 
 // 开发版标识（item 12）：dev 标签构建下后端返回 true —— 标题栏加绿色气泡，document.title 换 -dev 后缀。
@@ -156,8 +156,8 @@ onBeforeUnmount(() => {
   background: var(--app-bg);
   border-bottom: 1px solid var(--app-border);
   user-select: none;
-  /* Wails 无边框拖动：属性会向下继承，交互元素需显式 no-drag */
-  --wails-draggable: drag;
+  /* 无边框拖动：--app-region 会向下继承，交互元素需显式 no-drag */
+  --app-region: drag;
 }
 
 /* 左侧标识区：宽度锁定为「侧栏宽度 - 标题栏 gap」，抵消 gap 后插槽正好从侧栏右缘（x=--app-side-w）
@@ -220,7 +220,7 @@ onBeforeUnmount(() => {
 
 /* 主题切换：与窗口控制按钮同高，悬停才有底色，避免抢视觉 */
 .theme {
-  --wails-draggable: no-drag;
+  --app-region: no-drag;
   width: 30px;
   height: 30px;
   display: inline-flex;
@@ -240,7 +240,7 @@ onBeforeUnmount(() => {
 
 /* 布局切换：一个小分段控件（两侧都是 26×26），比原来中缝的胶囊（26×52 / 52×26）省地方 */
 .layouts {
-  --wails-draggable: no-drag;
+  --app-region: no-drag;
   display: flex;
   align-items: center;
   gap: 1px;
@@ -279,7 +279,7 @@ onBeforeUnmount(() => {
 }
 
 .wc {
-  --wails-draggable: no-drag;
+  --app-region: no-drag;
   width: 34px;
   height: 30px;
   display: inline-flex;

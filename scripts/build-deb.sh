@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # A13 · deb 打包脚本（流程来源：build/linux/{x86,arm}/deepin25/README.md）
 #
-# 一条命令完成：wails 构建（prod + dev 两个二进制）→ 依赖探测 → deb 目录树 → 图标多尺寸 → dpkg-deb 打包。
-# 必须在 Linux 构建机执行（依赖 wails / node / dpkg-deb / ImageMagick / binutils（readelf））。
+# 一条命令完成：go 构建（prod + dev 两个二进制）→ 依赖探测 → deb 目录树 → 图标多尺寸 → dpkg-deb 打包。
+# 必须在 Linux 构建机执行（依赖 go / node / dpkg-deb / ImageMagick / binutils（readelf））。
 #
 # 用法：
 #   scripts/build-deb.sh                 # 默认 amd64，正式 + dev 各出一包
@@ -15,11 +15,11 @@ cd "$(dirname "$0")/.."
 ARCH="${1:-amd64}"
 case "$ARCH" in
 amd64)
-  WAILS_PLATFORM="linux/amd64"
+  GOARCH="amd64"
   DPKG_ARCH="amd64"
   ;;
 arm64)
-  WAILS_PLATFORM="linux/arm64"
+  GOARCH="arm64"
   DPKG_ARCH="arm64"
   ;;
 *)
@@ -28,10 +28,10 @@ arm64)
   ;;
 esac
 
-# 版本号：显式 VERSION > wails.json info.productVersion > 兜底
+# 版本号：显式 VERSION > mygo.json version > 兜底
 VERSION="${VERSION:-}"
 if [ -z "$VERSION" ]; then
-  VERSION="$(node -p "try{require('./wails.json').info.productVersion||''}catch(e){''}" 2>/dev/null || true)"
+  VERSION="$(grep -oP '"version"\s*:\s*"\K[^"]+' mygo.json 2>/dev/null | head -1 || true)"
 fi
 [ -n "$VERSION" ] || VERSION="0.0.0-dev"
 
@@ -69,12 +69,13 @@ mkdir -p "$BIN"
 
 # ---- 1) 构建二进制（prod / dev 两份；SKIP_BUILD=1 可复用已有产物）----
 if [ "${SKIP_BUILD:-0}" != "1" ]; then
-  command -v wails >/dev/null || {
-    echo "缺少 wails CLI（或用 SKIP_BUILD=1 复用已有二进制）" >&2
+  command -v go >/dev/null || {
+    echo "缺少 go（或用 SKIP_BUILD=1 复用已有二进制）" >&2
     exit 1
   }
-  wails build -platform "$WAILS_PLATFORM" -clean -o api-doc-client
-  wails build -platform "$WAILS_PLATFORM" -tags devbuild -o api-doc-client-dev
+  # mygo 壳免 cgo：任意机器都能出 linux 二进制（前端产物用 embed 打进 exe）。
+  CGO_ENABLED=0 GOOS=linux GOARCH="$GOARCH" go build -trimpath -o "$BIN/api-doc-client" .
+  CGO_ENABLED=0 GOOS=linux GOARCH="$GOARCH" go build -trimpath -tags devbuild -o "$BIN/api-doc-client-dev" .
 fi
 # dev 二进制名兼容：SKIP_BUILD 时旧产物可能是 api-doc-client-dev-linux-amd64
 if [ ! -x "$BIN/api-doc-client-dev" ] && [ -x "$BIN/api-doc-client-dev-linux-amd64" ]; then
@@ -103,8 +104,9 @@ need_webkit() {
   libwebkit2gtk-4.1.so.0) echo 'libwebkit2gtk-4.1-0' ;;
   libwebkit2gtk-4.0.so.37) echo 'libwebkit2gtk-4.0-37' ;;
   *)
-    echo "无法从 $bin 探测 WebKit soname（readelf 未命中 4.0/4.1）" >&2
-    return 1
+    # mygo 壳用 purego 在运行时 dlopen WebKitGTK（源码优先 4.1，回退 4.0），
+    # DT_NEEDED 里看不到它 —— 但装到没有 WebKitGTK 的机器上仍然启动失败。
+    echo 'libwebkit2gtk-4.1-0 | libwebkit2gtk-4.0-37'
     ;;
   esac
 }

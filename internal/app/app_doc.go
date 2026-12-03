@@ -17,9 +17,8 @@ import (
 	"time"
 
 	"api-doc-go-client/internal/collection"
+	"api-doc-go-client/internal/shell"
 	"api-doc-go-client/internal/syncengine"
-
-	runtime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
 // ---- 文档条目（B13）----
@@ -165,7 +164,7 @@ func (a *App) RenameDoc(uid, name string) error {
 // SyncDocAssets 拉取文档引用的附件到本地 assets/（R9）。
 //
 // 预留 API：文档条目在客户端尚无 UI 入口（见《客户端代码分析问题》F-03，
-// DocEditor.vue 是孤儿组件），所以本方法目前只在自动生成的 wailsjs 绑定里暴露，
+// DocEditor.vue 是孤儿组件），所以本方法目前只在前端 ipc.ts 的桥里暴露，
 // 没有前端/内部调用方。保留实现而非删除的原因：它是 fetchAsset/assetURL
 // 「附件只允许从绑定服务端同源下载」这条安全约束的唯一入口，删掉会让该约束失去载体。
 // 待文档 UI 上线后由文档页或设置页触发。
@@ -572,11 +571,8 @@ func (a *App) SaveResponseBody(defaultName string, binary bool, body string) (st
 	var path string
 	if a.headlessDir != "" {
 		path = filepath.Join(a.headlessDir, filepath.Base(name))
-	} else if ctx := a.appCtx(); ctx != nil {
-		picked, err := runtime.SaveFileDialog(ctx, runtime.SaveDialogOptions{
-			Title:           "保存响应体",
-			DefaultFilename: name,
-		})
+	} else if shell.Ready() {
+		picked, err := shell.SaveFile("保存响应体", name, "", nil)
 		if err != nil {
 			return "", err
 		}
