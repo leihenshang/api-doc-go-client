@@ -73,7 +73,6 @@ $BinDir = Join-Path $Root 'build\bin'
 $NsisDir = Join-Path $Root 'build\windows\installer'
 $InstallerNsi = Join-Path $NsisDir 'installer.nsi'
 $CompatNsh = Join-Path $NsisDir 'nsis_compat.nsh'
-$Manifest = Join-Path $Root 'build\windows\wails.exe.manifest'
 $IconProd = Join-Path $Root 'build\windows\icon.ico'
 $IconDev = Join-Path $Root 'build\windows\icon-dev.ico'
 
@@ -176,9 +175,17 @@ function Build-Exe {
     if (-not (Test-Path $Icon)) { throw "图标文件不存在：$Icon" }
     if (-not $script:Rsrc) { throw 'rsrc 不可用：go install github.com/akavel/rsrc@latest' }
 
+    # 只注入图标、不注入 manifest：
+    #   build\windows\wails.exe.manifest 是 Wails 的**未渲染模板**（name 是
+    #   com.wails.{{.Name}}、version 是 {{.Info.ProductVersion}}.0），直接打包进去会
+    #   让 Windows 判为非法清单，启动时报
+    #   「side-by-side configuration is incorrect」。
+    #   DPI 感知不需要它：mygo 启动时自己调 SetProcessDpiAwarenessContext(PerMonitorV2)
+    #   （internal/windows/app.go）。
+    #
     # 不加管道、只重定向 stdout：管道会让 $LASTEXITCODE 的取值变得不可靠，
     # 而这里必须拿到 rsrc 的真实退出码。
-    & $script:Rsrc -arch $Arch -manifest $Manifest -ico $Icon -o $syso > $null
+    & $script:Rsrc -arch $Arch -ico $Icon -o $syso > $null
     $rsrcCode = $LASTEXITCODE
     if ($rsrcCode -ne 0) { throw "rsrc 失败（退出码 $rsrcCode）：$Icon" }
     if (-not (Test-Path $syso)) { throw "rsrc 未生成 $syso" }
