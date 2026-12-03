@@ -216,18 +216,19 @@ if (-not $SkipBuild) {
   if (-not $SkipFrontend) {
     Assert-Tool -Name 'npm' -Hint '安装 Node.js 20+（前端产物要 //go:embed 进二进制）'
     Write-Host "`n[0/2] 构建前端（vite）" -ForegroundColor Cyan
-    # 不用 npm --prefix：npm.cmd 经 cmd.exe 转一层，参数容易在管道里丢；
-    # 也不用 "2>&1 | ForEach-Object"：PS 5.1 会把 native stderr 变成 ErrorRecord 混进管道，
-    # 报一串「找不到属性 Statement」并让 npm 拿不到完整参数。
+    # 用 cmd /c 调 npm，而不是直接 & npm：
+    # PATH 里的 npm 往往是工具链 shim（version-fox / nvm-windows 生成的 npm.ps1），
+    # 实测它的参数转发有 bug（`npm run build` 会传成 `pm`，npm 报 Unknown command: "pm"）。
+    # cmd.exe 不解析 .ps1，只会命中官方的 npm.cmd，参数按原样进 argv。
     $npmCode = 1
     Push-Location (Join-Path $Root 'frontend')
     try {
       if (-not (Test-Path (Join-Path $Root 'frontend\node_modules'))) {
         Write-Host '  未发现 node_modules，先 npm ci …' -ForegroundColor DarkGray
-        & npm ci
+        & cmd /c 'npm ci'
         if ($LASTEXITCODE -ne 0) { throw "依赖安装失败（npm ci 退出码 $LASTEXITCODE）" }
       }
-      & npm run build
+      & cmd /c 'npm run build'
       $npmCode = $LASTEXITCODE
     } finally {
       Pop-Location
