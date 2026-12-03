@@ -170,6 +170,11 @@ function onSave(): void {
   box-sizing: border-box;
   padding: 16px 22px;
   overflow: auto;
+  /* 滚动容器必须自带底色：它透明时，滚动中的内容层与外层背景之间会露出 1px
+     缝隙，浅色主题下表现为「代码块滚动时白线闪动」。
+     contain: paint 把绘制限制在容器内，滚动时不再与外层重绘交错。 */
+  background: var(--app-bg);
+  contain: paint;
 }
 
 .body.preview :deep(.md-preview) {
@@ -180,6 +185,11 @@ function onSave(): void {
 
 .body.preview :deep(.md-editor-preview) {
   padding: 0;
+}
+
+/* 代码块自身水平滚动时，圆角处会透出底色形成一条白边：让背景裁到 padding-box */
+.body.preview :deep(pre) {
+  background-clip: padding-box;
 }
 
 /* 源码 / 预览各占一半。
