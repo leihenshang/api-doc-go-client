@@ -2,7 +2,10 @@
 
 # API-DOC-GO Client
 
-**API-DOC-GO** is a lightweight API documentation and collaboration tool. This repository is its **desktop client**: Wails v2 (Go core + Vue 3 / TypeScript frontend). A collection is a plain-text YAML directory — **files are the source of truth** — so every feature works fully offline; bind a server project and it syncs bidirectionally with the web app.
+**API-DOC-GO** is a lightweight API documentation and collaboration tool. This repository is its **desktop client**:
+mygo (Go core, a native window hosting the system WebView) + a Vue 3 / TypeScript frontend. A collection is a
+plain-text YAML directory — **files are the source of truth** — so every feature works fully offline; bind a server
+project and it syncs bidirectionally with the web app.
 
 | Repository | Purpose |
 |---|---|
@@ -54,31 +57,32 @@ More screens (environment manager, mock, code generation, cookies, history, tras
 
 | Dependency | Version / notes |
 |---|---|
-| Go | 1.26+ |
+| Go | 1.27.3+ (required by mygo v0.11.1) |
 | Node.js | 20.19+ (CI uses Node 20) |
-| Wails CLI | `go install github.com/wailsapp/wails/v2/cmd/wails@latest` (installs into `$GOPATH/bin`) |
-| Linux | `libgtk-3-dev libwebkit2gtk-4.0-dev`; if only 4.1 headers are available, build with `-tags webkit2_41` |
+| mygo CLI | `go install github.com/egoist/mygo/cmd/mygo@v0.11.1` (installs into `$GOPATH/bin`; only `mygo dev` / `mygo build` need it) |
+| Linux build | **No CGO and no GTK/WebKit dev packages**: `GOOS=linux go build` works on any machine |
+| Linux runtime | GTK3 + WebKitGTK (`libgtk-3-0` + `libwebkit2gtk-4.1-0`, falling back to `4.0-37`) — loaded at runtime via dlopen |
 | Windows | WebView2 Runtime (bundled with Win10/11); no CGO needed |
-| macOS | Xcode Command Line Tools |
-
-Run `wails doctor` once after installing the CLI.
 
 ### Development (desktop window + frontend hot reload)
 
 ```bash
-./scripts/dev.sh          # macOS / Linux
-./scripts/dev.ps1         # Windows (recommended: three-layer cleanup on exit)
-wails dev                 # or use wails dev directly
+./scripts/dev.sh          # macOS / Linux (runs mygo dev)
+./scripts/dev.ps1         # Windows
+mygo dev                  # or call the CLI directly
 ```
 
-> **Why the scripts**: `wails dev` does not reliably clean up its process tree on Windows — after Ctrl+C the app
-> and vite may still hold their ports. `dev.ps1` sweeps in three passes (**CLI → process name → port**) and prints
-> the resulting port state. The app itself also guards against this: on Ctrl+C / SIGTERM it waits 1.5s and then
-> closes its own window if nobody else did (`watchSignals` in `internal/app`).
+`mygo dev` starts vite per `mygo.json` (`devCommand`, port **5275**), waits for it, then builds and opens the
+desktop window. The Go side also exposes the same App instance on `127.0.0.1:8175` so vite's `/api` proxy can
+reach it — development IPC behaves exactly like a release build.
 
-> The `Wails is now using the new Go WebView2Loader…` line in the startup log is informational, not an error. Only
-> fall back to the old loader when you hit "crashes on start / blank window / WebView2 creation failed":
-> `-tags native_webview2loader` (or put it in `wails.json` under `build:tags`).
+> **The window is opaque by default**: mygo's transparent window makes some compositors composite the WebKit
+> page background away, which shows up as "the process and the window exist, but nothing is painted". For
+> rounded corners + the floating shadow, opt in explicitly: `API_DOC_SHELL_TRANSPARENT=1 ./scripts/dev.sh`
+> (verify it works in your environment first).
+
+> `mygo dev` and `cmd/devserver` both bind 8175 and cannot run at the same time: use `mygo dev` for the desktop
+> shell, devserver for browser-only debugging.
 
 ### Frontend only (browser debugging)
 
@@ -88,11 +92,17 @@ cd frontend && npm install && npm run dev
 
 ### Building the desktop app
 
-Wails runs `npm run build` for the frontend automatically, so no separate frontend build is needed:
+The frontend is embedded with `//go:embed`, so `frontend/dist` must exist first (`mygo build` runs
+`buildCommand` from `mygo.json` for you):
 
 ```bash
-wails build               # output: build/bin/api-doc-client
-wails build -tags devbuild -o api-doc-client-dev   # dev build (its own icon / name, installs side by side)
+# Option 1: the mygo CLI (also emits per-platform artifacts under mygo.json's `out`)
+mygo build
+
+# Option 2: plain go build (binary only, lightest)
+(cd frontend && npm run build)
+CGO_ENABLED=0 go build -trimpath -o build/bin/api-doc-client .                      # release
+CGO_ENABLED=0 go build -trimpath -tags devbuild -o build/bin/api-doc-client-dev .   # dev build (own icon/name)
 ```
 
 **Linux (deb package)** — one command does build → deb tree → multi-size icons → `dpkg-deb`:
@@ -112,26 +122,33 @@ sudo apt install ./build/bin/api-doc-client_<version>_amd64.deb
 gtk-launch api-doc-client
 ```
 
-The packaging machine also needs `dpkg-deb`, ImageMagick (`magick`/`convert`) and binutils (`readelf`, used to derive
-an exact `Depends` line from the WebKit soname the binary actually links). Details in
+The packaging machine also needs `dpkg-deb` and ImageMagick (`magick`/`convert`). About the WebKit entry in
+`Depends`: the mygo shell dlopens `libwebkit2gtk-4.1-0` (falling back to `4.0-37`) at runtime, so it never shows
+up in `DT_NEEDED`; the script probes with `readelf` first and only then falls back to
+`libwebkit2gtk-4.1-0 | libwebkit2gtk-4.0-37`. Details in
 [`build/linux/x86/deepin25/README.md`](build/linux/x86/deepin25/README.md).
 
 **Windows**:
 
 ```bash
-# On Windows (full artifact: exe icon / version info / installer)
-powershell -ExecutionPolicy Bypass -File .\scripts\build-win.ps1
-
 # Cross-compile a double-clickable exe on Linux (no installer, no exe resources)
 bash scripts/build-win.sh          # output: build/bin/api-doc-client.exe
 bash scripts/build-win.sh --dev    # output: build/bin/api-doc-client-dev.exe
 ```
 
-**macOS**:
+> ⚠️ **The Windows installer does not work right now**: `build-win.ps1` relies on `wails_tools.nsh` and the
+> WebView2 bootstrapper generated by `wails build`, but Wails has been removed; that nsh was never committed
+> (it is in `.gitignore`), so it cannot be restored. Three options, most-preserving first:
+> ① **implement the 8 macros** `installer.nsi` uses (`wails.files` / `webview2runtime` / `setShellContext` /
+> `checkArchitecture` / `associateFiles` / `associateCustomProtocols` / `writeUninstaller` / `deleteUninstaller`,
+> roughly 200 lines of NSIS) — keeps side-by-side dev/release, silent-uninstall-then-install and machine/user
+> scope, needs verification on Windows;
+> ② **switch to mygo's built-in NSIS** (`mygo build` emits an installer) — least work, but per-user only and
+> dev/release cannot coexist;
+> ③ **interim**: ship a plain exe zip (`scripts/build-win.sh` already works).
 
-```bash
-wails build -platform darwin/universal
-```
+**macOS**: this project ships no mac package. If needed, `mygo build` can produce `.app` / dmg
+(signing and notarization must be configured separately).
 
 ### Headless (debugging / CI)
 
@@ -259,7 +276,7 @@ frontend/      Vue 3 frontend (src/{api,components,views,stores,i18n,styles})
 build/         Packaging assets and per-platform build notes (linux/windows)
 scripts/       Dev / build / package / quality-gate scripts
 doc/           Planning notes, design docs and UI screenshots
-wails.json     Wails build config (output name: api-doc-client)
+mygo.json      mygo build/dev config (app name, version, vite commands, output dir)
 ```
 
 ## License

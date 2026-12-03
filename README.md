@@ -2,8 +2,9 @@
 
 # API-DOC-GO 客户端
 
-**API-DOC-GO** 是一套轻量的接口文档协作工具。本仓库是它的**桌面客户端**：Wails v2（Go 内核 + Vue 3 / TypeScript 前端），
-集合以纯文本 YAML 目录存储 —— **文件即真相源**，不联服务端也能全功能使用；关联服务端后可与 Web 端双向同步。
+**API-DOC-GO** 是一套轻量的接口文档协作工具。本仓库是它的**桌面客户端**：mygo（Go 内核 + 原生窗口内嵌系统 WebView）
++ Vue 3 / TypeScript 前端；集合以纯文本 YAML 目录存储 —— **文件即真相源**，不联服务端也能全功能使用；
+关联服务端后可与 Web 端双向同步。
 
 | 仓库 | 作用 |
 |---|---|
@@ -55,30 +56,29 @@
 
 | 依赖 | 版本 / 说明 |
 |---|---|
-| Go | 1.26+ |
+| Go | 1.27.3+（mygo v0.11.1 的要求） |
 | Node.js | 20.19+（CI 用 Node 20） |
-| Wails CLI | `go install github.com/wailsapp/wails/v2/cmd/wails@latest`（装到 `$GOPATH/bin`） |
-| Linux | `libgtk-3-dev libwebkit2gtk-4.0-dev`；只有 4.1 头文件时构建加 `-tags webkit2_41` |
+| mygo CLI | `go install github.com/egoist/mygo/cmd/mygo@v0.11.1`（装到 `$GOPATH/bin`；只有 `mygo dev` / `mygo build` 需要） |
+| Linux 构建 | **不需要 CGO，也不需要 GTK/WebKit 开发包**：任意机器 `GOOS=linux go build` 即可 |
+| Linux 运行 | GTK3 + WebKitGTK（`libgtk-3-0` + `libwebkit2gtk-4.1-0`，回退 `4.0-37`）——由壳在运行时 dlopen |
 | Windows | WebView2 Runtime（Win10/11 一般自带）；无需 CGO |
-| macOS | Xcode Command Line Tools |
-
-装完 CLI 先自检一次：`wails doctor`。
 
 ### 开发（桌面窗口 + 前端热更新）
 
 ```bash
-./scripts/dev.sh          # macOS / Linux
-./scripts/dev.ps1         # Windows（推荐，退出时三层兜底清理进程）
-wails dev                 # 或直接用 wails dev
+./scripts/dev.sh          # macOS / Linux（等价于 mygo dev）
+./scripts/dev.ps1         # Windows
+mygo dev                  # 或直接调 CLI
 ```
 
-> **为什么推荐脚本**：`wails dev` 在 Windows 上的进程树清理不可靠，Ctrl+C 后应用与 vite 可能仍占着端口。
-> `dev.ps1` 按 **CLI → 进程名 → 端口** 三层兜底清扫，并复查端口后打印结果。
-> 应用侧也做了兜底：收到 Ctrl+C / SIGTERM 后等 1.5s 无人收尾就自行关窗（`internal/app` 的 `watchSignals`）。
+`mygo dev` 按 `mygo.json` 起 vite（`devCommand`，端口 **5275**）、等它响应后再构建并打开桌面窗口；
+Go 侧同时在 `127.0.0.1:8175` 暴露同一个 App 实例，供 vite 的 `/api` 代理回连 —— 开发态的 IPC 与正式版一致。
 
-> 启动日志里的 `Wails is now using the new Go WebView2Loader…` 是信息提示，不是错误。只有遇到
-> 「启动即崩 / 白屏 / WebView2 创建失败」才需要回退旧 loader：`-tags native_webview2loader`
-> （或写进 `wails.json` 的 `build:tags`）。
+> **窗口默认不透明**：mygo 的透明窗口在部分合成器下会把 WebKit 的页面背景一起合成掉，
+> 表现是「进程在、窗口也在，但什么都没画」。想要圆角 + 悬浮阴影可显式开启
+> `API_DOC_SHELL_TRANSPARENT=1 ./scripts/dev.sh`（需自行确认该环境可用）。
+
+> `mygo dev` 与 `cmd/devserver` 都占用 8175，不能同时跑：桌面壳调试用 `mygo dev`，纯浏览器调试用 devserver。
 
 ### 仅前端（浏览器调试）
 
@@ -88,11 +88,17 @@ cd frontend && npm install && npm run dev
 
 ### 构建桌面应用
 
-Wails 会自动先跑 `npm run build` 构建前端，无需手动构建：
+前端产物通过 `//go:embed` 打进二进制，所以要先有 `frontend/dist`（`mygo build` 会按 `mygo.json` 的
+`buildCommand` 自动构建）：
 
 ```bash
-wails build               # 产物：build/bin/api-doc-client
-wails build -tags devbuild -o api-doc-client-dev   # 开发版（独立图标 / 程序名，可与正式版并存）
+# 方式一：mygo CLI（同时按 mygo.json 的 out 产出各平台制品）
+mygo build
+
+# 方式二：直接 go build（只出二进制，最轻）
+(cd frontend && npm run build)
+CGO_ENABLED=0 go build -trimpath -o build/bin/api-doc-client .                      # 正式版
+CGO_ENABLED=0 go build -trimpath -tags devbuild -o build/bin/api-doc-client-dev .   # 开发版（独立图标/程序名）
 ```
 
 **Linux（deb 安装包）**——一条命令完成 构建 → deb 目录树 → 多尺寸图标 → `dpkg-deb`：
@@ -112,25 +118,29 @@ sudo apt install ./build/bin/api-doc-client_<版本>_amd64.deb
 gtk-launch api-doc-client
 ```
 
-打包机额外需要：`dpkg-deb`、ImageMagick（`magick`/`convert`）、binutils（`readelf`，用于按二进制实际链接的
-WebKit soname 生成精确 `Depends`）。细节见 [`build/linux/x86/deepin25/README.md`](build/linux/x86/deepin25/README.md)。
+打包机额外需要：`dpkg-deb`、ImageMagick（`magick`/`convert`）。`Depends` 里的 WebKit 说明：mygo 壳在运行时
+dlopen `libwebkit2gtk-4.1-0`（回退 `4.0-37`），`DT_NEEDED` 里看不到它，所以脚本先用 `readelf` 精确探测，
+探测不到才写 `libwebkit2gtk-4.1-0 | libwebkit2gtk-4.0-37` 的兜底。细节见
+[`build/linux/x86/deepin25/README.md`](build/linux/x86/deepin25/README.md)。
 
 **Windows**：
 
 ```bash
-# Windows 本机（正式产物，含 exe 图标 / 版本信息 / 安装包）
-powershell -ExecutionPolicy Bypass -File .\scripts\build-win.ps1
-
 # Linux 上交叉编译一个可直接双击试用的 exe（无安装包、无 exe 资源）
 bash scripts/build-win.sh          # 产物 build/bin/api-doc-client.exe
 bash scripts/build-win.sh --dev    # 产物 build/bin/api-doc-client-dev.exe
 ```
 
-**macOS**：
+> ⚠️ **Windows 安装包当前不可用**：`build-win.ps1` 依赖 `wails build` 生成的 `wails_tools.nsh` 与
+> WebView2 引导器，而 Wails 已随迁移移除；那个 nsh 从未入库（在 `.gitignore` 里），无法恢复。
+> 三条路（按保留程度排序）：
+> ① **自己实现** `installer.nsi` 用到的 8 个宏（`wails.files` / `webview2runtime` / `setShellContext` /
+> `checkArchitecture` / `associateFiles` / `associateCustomProtocols` / `writeUninstaller` / `deleteUninstaller`，
+> 约 200 行 NSIS）—— 保留「dev/正式并存、先静默卸载、machine/user 范围」全部定制，需在 Windows 上验；
+> ② **改用 mygo 内置 NSIS**（`mygo build` 直接出安装包）—— 最省事，但只支持 per-user，且 dev/正式不能并存；
+> ③ **过渡**：先只发 exe 压缩包（`scripts/build-win.sh` 已可用）。
 
-```bash
-wails build -platform darwin/universal
-```
+**macOS**：本项目未发布 mac 包。若需要，`mygo build` 可产出 `.app` / dmg（签名与公证需自行配置）。
 
 ### 无图形界面运行（调试 / CI）
 
@@ -242,7 +252,7 @@ frontend/      Vue 3 前端（src/{api,components,views,stores,i18n,styles}）
 build/         打包素材与平台构建说明（linux/windows）
 scripts/       开发 / 构建 / 打包 / 门禁脚本
 doc/           功能规划、设计文档与界面截图
-wails.json     Wails 构建配置（输出名 api-doc-client）
+mygo.json      mygo 构建/开发配置（应用名、版本、vite 命令、产物目录）
 ```
 
 ## 许可证
