@@ -101,7 +101,10 @@ func main() {
 			Height:    app.MinWindowHeight(),
 			MinWidth:  app.MinWindowWidth(),
 			MinHeight: app.MinWindowHeight(),
-			URL:       "/?windowBg=" + bg,
+			// shell=desktop 是前端 hasDesktopShell() 的第一判据：不依赖 mygo 注入的
+			// window.__mygo，也不依赖 location.protocol（Windows 上 scheme 被映射成
+			// http://mygo.localhost，协议判据在那里必然失效）。
+			URL: "/?windowBg=" + bg + "&shell=desktop",
 			// 先隐藏：Ready 里按屏幕可用范围自适应后再 Show，避免启动闪一下超大窗口。
 			Hidden:    true,
 			Frameless: true,

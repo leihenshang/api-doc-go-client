@@ -142,6 +142,10 @@ bash scripts/build-win.sh --dev    # output: build/bin/api-doc-client-dev.exe
 > The WebView2 bootstrapper is no longer bundled (2 MB, and it fails offline anyway); the installer checks the
 > registry afterwards and tells the user what to do.
 >
+> The script runs `npm --prefix frontend run build` first by default (`-SkipFrontend` skips it): `dist` is not
+> in the repo, and the "is this the desktop shell" check changed during the migration — packaging a stale dist
+> produces an exe with no window-control buttons that renders as a plain web page.
+>
 > Extra requirement: NSIS (`makensis`). The exe icon/manifest is injected by `rsrc`: when it is missing the
 > script runs `go install github.com/akavel/rsrc@latest` and also looks in `%USERPROFILE%\go\bin` (its default
 > install dir, usually not on PATH); only if that fails does it fall back to an icon-less exe, and the final

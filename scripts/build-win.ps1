@@ -22,6 +22,7 @@
   ./scripts/build-win.ps1 -Arch arm64
   ./scripts/build-win.ps1 -InstallScope user     # 装到 %LOCALAPPDATA%\Programs，免管理员
   ./scripts/build-win.ps1 -SkipBuild             # 复用 build\bin 下已有 exe，只重打安装包
+  ./scripts/build-win.ps1 -SkipFrontend          # 复用 frontend\dist（默认会先 npm run build）
   ./scripts/build-win.ps1 -NoIcon                # 跳过 rsrc（离线 / 未安装时）
 #>
 [CmdletBinding()]
@@ -41,6 +42,9 @@ param(
 
   # 复用 build\bin 下已有的 exe，跳过编译
   [switch]$SkipBuild,
+
+  # 跳过前端构建（默认会先跑 npm --prefix frontend run build）
+  [switch]$SkipFrontend,
 
   # 跳过 rsrc（exe 将没有图标/清单资源；安装包与快捷方式仍有图标）
   [switch]$NoIcon
@@ -201,8 +205,18 @@ $script:IconProd = $false
 $script:IconDev = $false
 
 if (-not $SkipBuild) {
+  # 前端必须重建：dist 在 .gitignore 里，且换壳后「是否桌面态」的判据变过
+  # （hasWailsRuntime → hasDesktopShell）。用旧 dist 打包会打出一个「窗口控制按钮整组消失、
+  # 界面按浏览器态渲染」的 exe —— 这个坑已经踩过一次。
+  if (-not $SkipFrontend) {
+    Assert-Tool -Name 'npm' -Hint '安装 Node.js 20+（前端产物要 //go:embed 进二进制）'
+    Write-Host "`n[0/2] 构建前端（vite）" -ForegroundColor Cyan
+    & npm --prefix frontend run build 2>&1 | ForEach-Object { Write-Host "  $_" }
+    if ($LASTEXITCODE -ne 0) { throw "前端构建失败（npm run build 退出码 $LASTEXITCODE）" }
+  }
+
   if (-not (Test-Path (Join-Path $Root 'frontend\dist\index.html'))) {
-    throw "缺少 frontend\dist（前端产物要 //go:embed 进二进制）。先在 frontend 下跑 npm run build，或先执行 npm --prefix frontend run build。"
+    throw "缺少 frontend\dist（前端产物要 //go:embed 进二进制）。去掉 -SkipFrontend，或先执行 npm --prefix frontend run build。"
   }
 
   $env:GOOS = 'windows'

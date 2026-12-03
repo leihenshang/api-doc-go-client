@@ -52,16 +52,29 @@ import type {
 /**
  * 是否运行在桌面壳内：窗口控制与窗口背景等能力仅桌面端可用。
  *
- * 判据是 mygo 注入的 bridge（`window.__mygo`），**不能只看 location.protocol**：
- * `mygo dev` 下窗口加载的是 http://localhost:5173（vite dev server），协议不是 mygo:，
- * 但那仍然是桌面窗口 —— 只看协议会把它当成浏览器态，于是前端不画窗口背景，
- * 配合原生透明窗口就成了「窗口看不见」。
+ * 判据（按可靠性排序）：
+ *  1. 壳在启动 URL 上打的 `?shell=desktop` —— 由 Go 侧的 WindowOptions.URL 拼好，
+ *     不依赖任何注入时机；
+ *  2. mygo 注入的 bridge（`window.__mygo`）；
+ *  3. `location.protocol === 'mygo:'`（Linux 生产环境的兜底）。
  *
- * 浏览器态（devserver / Playwright）没有 __mygo，仍按 web 处理。
+ * 为什么不能只看协议：Windows 上 mygo 的自定义 scheme 走
+ * `http://<scheme>.localhost/`（internal/windows/webview.go），协议永远是 http:，
+ * 只比协议会把桌面窗口判成浏览器态 —— 于是窗口控制按钮整组不渲染、
+ * 也不画 32px 窗口留白。
+ *
+ * 为什么只求值一次：windowCtl 的每个动作都会调它，若每次重算，URL 参数一旦被
+ * 路由或重写丢掉，最小化 / 最大化就会静默失效。
  */
-export function hasDesktopShell(): boolean {
+const desktopShell: boolean = (() => {
   const w = window as unknown as { __mygo?: unknown }
-  return w.__mygo !== undefined || location.protocol === 'mygo:'
+  if (w.__mygo !== undefined) return true
+  if (new URLSearchParams(location.search).get('shell') === 'desktop') return true
+  return location.protocol === 'mygo:'
+})()
+
+export function hasDesktopShell(): boolean {
+  return desktopShell
 }
 
 /**
