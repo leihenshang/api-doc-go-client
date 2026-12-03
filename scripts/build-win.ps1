@@ -212,8 +212,10 @@ if (-not $SkipBuild -and -not $NoIcon) {
 }
 
 # 图标是否真的嵌进了 exe（-SkipBuild / -NoIcon 时为 false，仅用于最后的汇总展示）
-$script:IconProd = $false
-$script:IconDev = $false
+# 注意变量名不要再叫 IconProd / IconDev —— 上面那两个是图标「文件路径」，
+# 复用同名会把路径覆盖成 $false，Build-Exe 收到的 -Icon 就成了布尔值。
+$script:IconEmbeddedProd = $false
+$script:IconEmbeddedDev = $false
 
 if (-not $SkipBuild) {
   # 前端必须重建：dist 在 .gitignore 里，且换壳后「是否桌面态」的判据变过
@@ -253,11 +255,11 @@ if (-not $SkipBuild) {
   New-Item -ItemType Directory -Force -Path $BinDir | Out-Null
 
   Write-Host "`n[1/2] 构建正式版 exe" -ForegroundColor Cyan
-  $script:IconProd = Build-Exe -OutFile (Join-Path $BinDir 'api-doc-client.exe') -Tags 'mygo' -Icon $IconProd
+  $script:IconEmbeddedProd = Build-Exe -OutFile (Join-Path $BinDir 'api-doc-client.exe') -Tags 'mygo' -Icon $IconProd
 
   if ($Dev) {
     Write-Host "`n[1/2] 构建开发版 exe（tags=mygo,devbuild）" -ForegroundColor Cyan
-    $script:IconDev = Build-Exe -OutFile (Join-Path $BinDir 'api-doc-client-dev.exe') -Tags 'mygo,devbuild' -Icon $IconDev
+    $script:IconEmbeddedDev = Build-Exe -OutFile (Join-Path $BinDir 'api-doc-client-dev.exe') -Tags 'mygo,devbuild' -Icon $IconDev
   }
 } else {
   Write-Host "`n[1/2] 跳过构建（-SkipBuild）" -ForegroundColor Cyan
@@ -384,10 +386,10 @@ if ($NoIcon) {
   Write-Host '  已按 -NoIcon 跳过：exe 与快捷方式会显示空白图标'
 } elseif ($SkipBuild) {
   Write-Host '  本次未构建（-SkipBuild），沿用 build\bin 里已有 exe 的状态'
-} elseif ($script:IconProd) {
+} elseif ($script:IconEmbeddedProd) {
   Write-Host '  正式版：已嵌入'
   if ($Dev) {
-    Write-Host ("  开发版：" + $(if ($script:IconDev) { '已嵌入' } else { '未嵌入' }))
+    Write-Host ("  开发版：" + $(if ($script:IconEmbeddedDev) { '已嵌入' } else { '未嵌入' }))
   }
 } else {
   Write-Host '  未嵌入 ← 资源管理器与快捷方式会显示空白图标' -ForegroundColor Yellow
