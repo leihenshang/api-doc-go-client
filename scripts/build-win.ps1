@@ -53,7 +53,13 @@ param(
 # 用 Continue 而非 Stop：原生命令（go / makensis）把进度写进 stderr 时，
 # Stop 模式会当成终止错误，把后面的收尾步骤打断（dev.ps1 里踩过同一个坑）。
 $ErrorActionPreference = 'Continue'
-Set-StrictMode -Version Latest
+
+# 刻意不设 Set-StrictMode：严格模式会被子作用域继承，而本脚本调用的只是
+# 工具链 shim（npm.ps1 / rsrc / makensis）。以 version-fox 的 npm.ps1 为例，它内部读
+# $MyInvocation.Statement —— 该属性 PS 5.1 根本没有，StrictMode 下直接抛
+# PropertyNotFoundStrict，表现为「npm 一行没跑就退出码 1」。
+# 需要严格性的地方（如变量是否赋值）已用显式初始化代替。
+
 
 $Root = Split-Path -Parent $PSScriptRoot
 
