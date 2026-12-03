@@ -30,6 +30,29 @@ const emit = defineEmits<{
 const { t, locale } = useI18n()
 
 const readonly = computed(() => props.readonly ?? false)
+
+/**
+ * 超过这个大小就不渲染 Markdown。
+ *
+ * 预览是把整篇文档变成 DOM（每行/每个列表项各一个节点），几 MB 的文档能生成几万个
+ * 节点、吃掉上百 MB；再叠加 highlight.js 遍历与 CodeMirror 的文档模型，单个页签就
+ * 能到 100 MB 量级，多标签后停在 400 MB 以上。
+ * 512 KB 约 5000 行，再大预览本身也已经卡到没法读。
+ */
+const MAX_MD_RENDER_BYTES = 512 << 10
+
+const tooLarge = computed(() => props.doc.content.length > MAX_MD_RENDER_BYTES)
+const tooLargeMB = computed(() => (props.doc.content.length / 1048576).toFixed(1))
+
+/** 用户明确点过「仍要渲染」：只对当前文档生效，切到别的文档要复位。 */
+const forceRender = ref(false)
+watch(
+  () => props.doc.uid,
+  () => {
+    forceRender.value = false
+  },
+)
+const canRender = computed(() => !tooLarge.value || forceRender.value)
 const mdLanguage = computed(() => (locale.value === 'en-US' ? 'en-US' : 'zh-CN'))
 
 /**
@@ -78,11 +101,20 @@ function onSave(): void {
     </div>
 
     <div v-if="previewOnly" class="body preview">
+      <!-- 超大文档不渲染：既省 DOM 节点，也省 highlight.js 的遍历 -->
+      <div v-if="!canRender" class="md-lazy" data-testid="doc.tooLarge">
+        <p class="md-lazy-t">{{ t('docs.tooLargePreview', { mb: tooLargeMB }) }}</p>
+        <button class="gin" type="button" data-testid="doc.renderAnyway" @click="forceRender = true">
+          {{ t('docs.renderAnyway') }}
+        </button>
+      </div>
       <md-preview
+        v-else
         :model-value="doc.content"
         :language="mdLanguage"
         :theme="isDark ? 'dark' : 'light'"
         :preview-theme="isDark ? 'github' : 'default'"
+        :no-highlight="tooLarge"
         class="md-preview"
       />
     </div>
@@ -94,6 +126,7 @@ function onSave(): void {
         :theme="isDark ? 'dark' : 'light'"
         class="md-edit"
         :readonly="readonly"
+        :no-highlight="tooLarge"
         :toolbars-exclude="['previewOnly']"
         :on-upload-img="uploadMdImages"
         @update:model-value="onContent"
@@ -104,6 +137,22 @@ function onSave(): void {
 </template>
 
 <style scoped>
+/* 超大文档的占位：保留与预览区一致的留白，避免整块空白像加载失败 */
+.md-lazy {
+  padding: 24px 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.md-lazy-t {
+  margin: 0;
+  color: var(--app-muted);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
 /* 预览态的顶部细条：与 md-editor 工具栏同高同底边，视觉上算「工具栏还没消失」 */
 .doc-bar {
   display: flex;

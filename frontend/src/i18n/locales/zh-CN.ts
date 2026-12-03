@@ -235,6 +235,8 @@ export default {
   },
   editor: {
     edit: '编辑',
+    tooLargePreview: '文档 {mb} MB，已跳过预览渲染（大文档预览会占用大量内存）',
+    renderAnyway: '仍要渲染预览',
     preview: '预览',
     // 新建请求的 URL 不再提示 / 预填 {{host}}：示例给真实地址（变量支持由输入框高亮与悬停提示承担）
     urlPlaceholder: 'https://api.example.com/users',
