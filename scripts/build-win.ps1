@@ -171,7 +171,9 @@ function Build-Exe {
   $useIcon = (-not $NoIcon) -and [bool]$Icon -and (Test-Path $Icon) -and [bool]$script:Rsrc
   if ($useIcon) {
     # 外部命令的输出必须吃掉：否则会混进函数返回值，最后 $iconProd 变成数组
-    & $script:Rsrc -arch $Arch -manifest $Manifest -ico $Icon -o $syso
+    # | Out-Host：写控制台但不进管道 —— 否则这些行会和 return 值一起成为函数输出，
+    # 上层拿到的就不是一个 bool / 路径，而是一个数组。
+    & $script:Rsrc -arch $Arch -manifest $Manifest -ico $Icon -o $syso | Out-Host
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path $syso)) {
       Write-Warning "rsrc 生成 $syso 失败（退出码 $LASTEXITCODE），本次 exe 没有图标"
       Remove-Item $syso -Force -ErrorAction SilentlyContinue
@@ -181,7 +183,7 @@ function Build-Exe {
 
   try {
     # -H windowsgui：GUI 子系统，避免双击时先弹一个控制台窗口
-    & go build -tags $Tags -trimpath -ldflags '-H windowsgui -s -w' -o $OutFile .
+    & go build -tags $Tags -trimpath -ldflags '-H windowsgui -s -w' -o $OutFile . | Out-Host
     if ($LASTEXITCODE -ne 0) { throw "go build 失败（退出码 $LASTEXITCODE，tags=$Tags）" }
   } finally {
     if (Test-Path $syso) { Remove-Item $syso -Force -ErrorAction SilentlyContinue }
@@ -316,8 +318,9 @@ function New-Installer {
   $code = 1
   Push-Location $NsisDir
   try {
-    # 输出直通控制台：捕获再打印在 PS 5.1 下会把 native stderr 变成 ErrorRecord
-    & $script:Makensis @defines 'installer.nsi'
+    # | Out-Host：makensis 会按行打印 "Command line defined: ..."，若直接进管道会
+    # 混进本函数的返回值，$produced 里就是这些文本而不是安装包路径
+    & $script:Makensis @defines 'installer.nsi' | Out-Host
     $code = $LASTEXITCODE
   } finally {
     Pop-Location
