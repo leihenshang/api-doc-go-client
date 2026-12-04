@@ -10,7 +10,7 @@
 // 三处共用：文档页签（DocEditor）、接口说明（RequestDocsPane）、分享浏览（ShareBrowser）。
 import { renderMarkdown } from '@/lib/mdRender'
 import { MAX_MD_RENDER_BYTES } from '@/lib/textFormat'
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 const props = defineProps<{
@@ -38,6 +38,19 @@ const canRender = computed(() => !tooLarge.value || forceRender.value)
 
 // 每次内容变化重新渲染；不做缓存（缓存会重现"看过就留一份"的内存问题）
 const renderedHtml = computed(() => (canRender.value ? renderMarkdown(props.content) : ''))
+
+// 图片点击放大：md-editor 的只读预览自带这个能力，换成自建渲染后要自己补。
+// 只存当前放大的 src，关闭/卸载即清空，不持有 DOM。
+const zoomSrc = ref('')
+
+function onContentClick(e: MouseEvent): void {
+  const el = e.target as HTMLElement | null
+  if (el?.tagName === 'IMG') zoomSrc.value = (el as HTMLImageElement).src
+}
+
+onBeforeUnmount(() => {
+  zoomSrc.value = ''
+})
 </script>
 
 <template>
@@ -52,7 +65,12 @@ const renderedHtml = computed(() => (canRender.value ? renderMarkdown(props.cont
   </div>
   <!-- md-preview 是父组件样式挂钩；md-raw 承载本组件的 Markdown 排版与高亮配色，
        刻意不复用 md-editor 的内部 class（那些样式分散且不在公开 API 内） -->
-  <div v-else v-bind="$attrs" class="md-preview md-raw" v-html="renderedHtml" />
+  <div v-else v-bind="$attrs" class="md-preview md-raw" v-html="renderedHtml" @click="onContentClick" />
+  <Teleport to="body">
+    <div v-if="zoomSrc" class="md-zoom" @click="zoomSrc = ''">
+      <img :src="zoomSrc" alt="" />
+    </div>
+  </Teleport>
 </template>
 
 <style scoped>
@@ -217,6 +235,25 @@ const renderedHtml = computed(() => (canRender.value ? renderMarkdown(props.cont
 
 .md-raw img {
   max-width: 100%;
+}
+
+/* 图片放大层：点击遮罩关闭；不改变任何布局 */
+.md-zoom {
+  position: fixed;
+  inset: 0;
+  z-index: 3000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 32px;
+  background: rgba(0, 0, 0, 0.72);
+  cursor: zoom-out;
+}
+
+.md-zoom img {
+  max-width: 92vw;
+  max-height: 92vh;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
 }
 
 /* 高亮配色 */
