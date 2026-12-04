@@ -145,8 +145,7 @@ const mdPreviewTheme = computed(() => (isDark.value ? 'github' : 'default'))
     <md-editor v-if="editing" v-model="docs" :language="mdLanguage" :theme="mdTheme"
       :preview-theme="mdPreviewTheme" :on-upload-img="uploadMdImages" class="md-edit" />
     <template v-else>
-      <md-preview-lazy v-if="hasDoc" :content="docs" :language="mdLanguage" :theme="mdTheme"
-        :preview-theme="mdPreviewTheme" class="md-preview" />
+      <md-preview-lazy v-if="hasDoc" :content="docs" class="md-preview" />
       <div v-else class="docs-empty">
         <p>{{ t('docs.noDoc') }}</p>
       </div>

@@ -86,9 +86,6 @@ function onSave(): void {
     <div v-if="previewOnly" class="body preview">
       <md-preview-lazy
         :content="doc.content"
-        :language="mdLanguage"
-        :theme="isDark ? 'dark' : 'light'"
-        :preview-theme="isDark ? 'github' : 'default'"
         testid="doc.tooLarge"
         render-testid="doc.renderAnyway"
         class="md-preview"

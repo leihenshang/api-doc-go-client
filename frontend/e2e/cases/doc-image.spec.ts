@@ -41,7 +41,9 @@ test.describe('Markdown 本地图片', () => {
     })
     await openCollection(page, app)
     await treeRow(page, '带图文档').first().click()
-    const img = page.locator(`.md-editor-preview img[src="${url}"]`).first()
+    // 只读预览已改用自建渲染（MdPreviewLazy），容器挂钩是 .md-preview；
+    // .md-editor-preview 只剩编辑态（md-editor 内部）使用。
+    const img = page.locator(`.md-preview img[src="${url}"]`).first()
     await expect(img).toBeVisible()
     await expect
       .poll(async () => img.evaluate((el) => (el as HTMLImageElement).naturalWidth))

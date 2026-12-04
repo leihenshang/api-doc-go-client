@@ -1,21 +1,20 @@
 <script setup lang="ts">
-// Markdown 只读预览的「大文档保护」包装。
+// Markdown 只读预览：大文档保护 + 渲染。
 //
-// 为什么需要：预览会把整篇文档摊成 DOM（每行/每个列表项各一个节点）。实测一篇 1 MB
-// 的文档会生成约 10 万个节点，按每节点 1～2 KB 计就是上百 MB —— 多标签后能吃到几百 MB。
-// 超过阈值就不渲染，只给提示；用户点「仍要渲染预览」才真正渲染（切到别的文档自动复位）。
+// 两个约束都来自实测（见 .doc 内存诊断报告）：
+// 1) 预览会把整篇文档摊成 DOM（1 MB 约 10 万节点、400 KB 约 2.4 万节点），
+//    超过阈值只显示占位提示，用户点「仍要渲染预览」才真正渲染；
+// 2) 渲染必须用 markdown-it + v-html —— md-editor 的 MdPreview 在卸载后仍持有
+//    整棵 DOM，每份文档残留 24 MB 起且强 GC 不回收（§4.9 的 A/B 结论）。
 //
-// 三处共用（文档页签 / 接口说明 / 分享浏览），阈值与文案只在这里定义一份。
+// 三处共用：文档页签（DocEditor）、接口说明（RequestDocsPane）、分享浏览（ShareBrowser）。
+import { renderMarkdown } from '@/lib/mdRender'
 import { MAX_MD_RENDER_BYTES } from '@/lib/textFormat'
-import { MdPreview } from 'md-editor-v3'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 const props = defineProps<{
   content: string
-  language?: string
-  theme?: 'light' | 'dark'
-  previewTheme?: string
   /** 占位提示的 testid（默认 md.tooLarge） */
   testid?: string
   /** 「仍要渲染预览」按钮的 testid（默认 md.renderAnyway） */
@@ -36,6 +35,9 @@ watch(
   },
 )
 const canRender = computed(() => !tooLarge.value || forceRender.value)
+
+// 每次内容变化重新渲染；不做缓存（缓存会重现"看过就留一份"的内存问题）
+const renderedHtml = computed(() => (canRender.value ? renderMarkdown(props.content) : ''))
 </script>
 
 <template>
@@ -48,8 +50,9 @@ const canRender = computed(() => !tooLarge.value || forceRender.value)
       {{ t('docs.renderAnyway') }}
     </button>
   </div>
-  <md-preview v-else v-bind="$attrs" :model-value="content" :language="language" :theme="theme"
-    :preview-theme="previewTheme" :no-highlight="tooLarge" class="md-preview" />
+  <!-- md-preview 是父组件样式挂钩；md-raw 承载本组件的 Markdown 排版与高亮配色，
+       刻意不复用 md-editor 的内部 class（那些样式分散且不在公开 API 内） -->
+  <div v-else v-bind="$attrs" class="md-preview md-raw" v-html="renderedHtml" />
 </template>
 
 <style scoped>
@@ -82,5 +85,181 @@ const canRender = computed(() => !tooLarge.value || forceRender.value)
 .md-lazy-b:hover {
   background: var(--app-row-hover);
   color: var(--app-accent);
+}
+</style>
+
+<style>
+/* 代码高亮配色：highlight.js 输出的是 .hljs-* 类，md-editor 的样式里没有配色，
+   这里按明暗各给一套，并限制在 .md-raw 容器内（不影响编辑态预览）。 */
+/* Markdown 排版：不复用 md-editor 的内部样式（table/pre/blockquote 的样式并不在它公开的
+   style.css / preview.css 里），自己维护一套，随主题变量走。 */
+.md-raw {
+  font-size: 14px;
+  line-height: 1.7;
+  color: var(--app-text);
+  word-wrap: break-word;
+  overflow-wrap: anywhere;
+}
+
+.md-raw > :first-child {
+  margin-top: 0;
+}
+
+.md-raw > :last-child {
+  margin-bottom: 0;
+}
+
+.md-raw h1,
+.md-raw h2,
+.md-raw h3,
+.md-raw h4,
+.md-raw h5,
+.md-raw h6 {
+  margin: 1.2em 0 0.6em;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.md-raw h1 {
+  font-size: 1.8em;
+  padding-bottom: 0.3em;
+  border-bottom: 1px solid var(--app-border);
+}
+
+.md-raw h2 {
+  font-size: 1.45em;
+  padding-bottom: 0.25em;
+  border-bottom: 1px solid var(--app-border);
+}
+
+.md-raw h3 {
+  font-size: 1.2em;
+}
+
+.md-raw p {
+  margin: 0.7em 0;
+}
+
+.md-raw a {
+  color: var(--app-accent);
+  text-decoration: none;
+}
+
+.md-raw a:hover {
+  text-decoration: underline;
+}
+
+.md-raw ul,
+.md-raw ol {
+  margin: 0.6em 0;
+  padding-left: 1.6em;
+}
+
+.md-raw li {
+  margin: 0.25em 0;
+}
+
+.md-raw blockquote {
+  margin: 0.8em 0;
+  padding: 0.2em 1em;
+  border-left: 3px solid var(--app-border-strong);
+  background: var(--app-code-bg);
+  color: var(--app-muted);
+}
+
+.md-raw table {
+  display: block;
+  max-width: 100%;
+  overflow: auto;
+  margin: 0.8em 0;
+  border-collapse: collapse;
+}
+
+.md-raw th,
+.md-raw td {
+  padding: 6px 12px;
+  border: 1px solid var(--app-border);
+}
+
+.md-raw th {
+  background: var(--app-code-bg);
+  font-weight: 600;
+}
+
+.md-raw code {
+  padding: 0.15em 0.35em;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.92em;
+  background: var(--app-code-bg);
+  border-radius: 4px;
+}
+
+.md-raw pre {
+  margin: 0.8em 0;
+  padding: 10px 14px;
+  overflow: auto;
+  background: var(--app-code-bg);
+  border: 1px solid var(--app-border);
+  border-radius: 6px;
+}
+
+.md-raw pre code {
+  padding: 0;
+  background: none;
+  font-size: 0.92em;
+}
+
+.md-raw hr {
+  margin: 1.2em 0;
+  border: none;
+  border-top: 1px solid var(--app-border);
+}
+
+.md-raw img {
+  max-width: 100%;
+}
+
+/* 高亮配色 */
+.md-raw {
+  --hljs-kw: #0b6b3a;
+  --hljs-str: #b45309;
+  --hljs-num: #9333ea;
+  --hljs-cmt: #6b7280;
+  --hljs-fn: #1d4ed8;
+}
+
+:root[data-theme='dark'] .md-raw {
+  --hljs-kw: #56d364;
+  --hljs-str: #e3b341;
+  --hljs-num: #d2a8ff;
+  --hljs-cmt: #8b949e;
+  --hljs-fn: #79c0ff;
+}
+
+.md-raw .hljs-keyword,
+.md-raw .hljs-built_in,
+.md-raw .hljs-type {
+  color: var(--hljs-kw);
+}
+
+.md-raw .hljs-string,
+.md-raw .hljs-attr,
+.md-raw .hljs-regexp {
+  color: var(--hljs-str);
+}
+
+.md-raw .hljs-number,
+.md-raw .hljs-literal {
+  color: var(--hljs-num);
+}
+
+.md-raw .hljs-comment {
+  color: var(--hljs-cmt);
+  font-style: italic;
+}
+
+.md-raw .hljs-title,
+.md-raw .hljs-function .hljs-title {
+  color: var(--hljs-fn);
 }
 </style>

@@ -214,7 +214,7 @@ function close(): void {
             <div v-if="picked.api.description" class="sec">
               <h4>{{ t('share.docs') }}</h4>
               <div class="md docs-pane">
-                <md-preview-lazy :content="picked.api.description" language="zh-CN" class="md-preview" />
+                <md-preview-lazy :content="picked.api.description" class="md-preview" />
               </div>
             </div>
 
@@ -238,7 +238,7 @@ function close(): void {
           <template v-else-if="picked?.doc">
             <div class="line"><b>{{ picked.doc.title }}</b></div>
             <div class="md docs-pane">
-              <md-preview-lazy :content="picked.doc.content" language="zh-CN" class="md-preview" />
+              <md-preview-lazy :content="picked.doc.content" class="md-preview" />
             </div>
           </template>
 
